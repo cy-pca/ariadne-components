@@ -34,6 +34,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 
+# CyberPC Angel's type (as cyberpcangel.com/cvcgl): VT323 and Gentium Book Basic, both OFL
+FONTS = ("https://fonts.googleapis.com/css2?family=Gentium+Book+Basic:ital,wght@0,400;0,700;1,400"
+         "&family=VT323&display=swap")
+
+
 def esc(text):
     return html.escape(str(text), quote=True)
 
@@ -87,42 +92,42 @@ def render_component(comp, repo):
     out.append('</div>')
     hero = comp["hero"]
     primary = next((d for d in comp["demos"] if d.get("primary")), comp["demos"][0])
-    out.append(f'<a class="hero" href="{esc(demo_href(comp, primary))}">'
+    out.append(f'<a class="hero panel" href="{esc(demo_href(comp, primary))}">'
                f'<img src="{esc(hero["src"])}" alt="{esc(hero["alt"])}" width="960" height="540">'
-               f'<span class="hero-play">{esc(primary["label"])} &rarr;</span></a>')
+               f'<span class="btn">{esc(primary["label"])} &rarr;</span></a>')
     out.append(f'<p class="summary">{esc(comp["summary"])}</p>')
     out.append('<nav class="demos" aria-label="Live demos">')
     for demo in comp["demos"]:
-        cls = "demo primary" if demo.get("primary") else "demo"
+        cls = "btn" if demo.get("primary") else "pill"
         out.append(f'<a class="{cls}" href="{esc(demo_href(comp, demo))}">{esc(demo["label"])}</a>')
     out.append('</nav>')
     out.append('<ul class="gallery">')
     for pic in comp["gallery"]:
-        out.append(f'<li><a href="{esc(pic["src"])}"><img src="{esc(pic["src"])}" '
+        out.append(f'<li class="panel"><a href="{esc(pic["src"])}"><img src="{esc(pic["src"])}" '
                    f'alt="{esc(pic["caption"])}" loading="lazy" width="960" height="540"></a>'
                    f'<span>{esc(pic["caption"])}</span></li>')
     out.append('</ul>')
     out.append('<div class="details">')
-    out.append('<div class="detail"><h3>Use it</h3>')
+    out.append('<div class="detail panel"><h3>Use it</h3>')
     out.append(f'<p>Installed (<code>cvcpkg install ariadne-components</code>), it is '
                f'<code>{esc(comp["cvc"])}</code>. As another document\'s background:</p>')
     out.append(f'<pre><code>{esc(comp["usage"])}</code></pre>')
     out.append(f'<p>On its own: <code>arigl {esc(comp["app"])}</code>, or '
                f'<code>arigl --shell apps/catalog.json</code> for libcvc\'s Ariadne shell.</p>')
     out.append('</div>')
-    out.append('<div class="detail"><h3>Options</h3><dl class="options">')
+    out.append('<div class="detail panel"><h3>Options</h3><dl class="options">')
     for name, what in comp["options"]:
         out.append(f'<dt><code>{esc(name)}</code></dt><dd>{esc(what)}</dd>')
     out.append('</dl></div>')
-    out.append('<div class="detail"><h3>Runs in</h3><dl class="options">')
+    out.append('<div class="detail panel"><h3>Runs in</h3><dl class="options">')
     for host, what in comp["hosts"]:
         out.append(f'<dt>{esc(host)}</dt><dd>{esc(what)}</dd>')
     out.append('</dl></div>')
     out.append('</div>')
     out.append(f'<p class="links"><a href="{esc(repo)}/blob/main/{esc(comp["document"])}">'
-               f'The document</a> &middot; <a href="{esc(repo)}#{esc(slug)}">README</a> '
-               f'&middot; <a href="{esc(repo)}/blob/main/{esc(comp["credits"])}">'
-               f'Assets and credits</a></p>')
+               f'the document</a><span class="sep">/</span><a href="{esc(repo)}#{esc(slug)}">README</a>'
+               f'<span class="sep">/</span><a href="{esc(repo)}/blob/main/{esc(comp["credits"])}">'
+               f'assets and credits</a></p>')
     out.append('</section>')
     return "\n".join(out)
 
@@ -131,39 +136,51 @@ def render(site):
     repo = site["repo"]
     comps = site["components"]
     shell = site["shell"]
-    toc = "".join(f'<li><a href="#{esc(c["slug"])}">{esc(c["title"])}</a></li>' for c in comps)
+    toc = "".join(f'<li><a href="#{esc(c["slug"])}">{esc(c["slug"])}</a></li>' for c in comps)
     body = "\n".join(render_component(c, repo) for c in comps)
+    org = repo.rsplit("/", 2)[-2]
+    name = site["title"]
     return f"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{esc(site["title"])}</title>
-<meta name="description" content="{esc(site["tagline"])}">
+<title>{esc(name)}: Ariadne components, live</title>
+<meta name="description" content="{esc(site["tagline"])}, running in your browser in libcvc's Ariadne shell.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="{esc(FONTS)}">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="site-head">
-<div class="wrap">
-<h1>{esc(site["title"])}</h1>
-<p class="lede">{esc(site["tagline"])}. They run in libcvc's stock hosts: <strong>arigl</strong> in a
-window, <strong>arigl-web</strong> in a browser, <strong>ari</strong> in a terminal, and the
-<strong>Ariadne shell</strong>, which runs them as applications. No compiled code, no custom host.</p>
-<p class="cta"><a class="demo primary" href="shell/">{esc(shell["label"])} &rarr;</a>
-<a class="demo" href="shell/ari.html">The shell in a terminal page</a></p>
+<nav class="topbar" aria-label="Where this is"><a href="https://cyberpcangel.com/">cyberpcangel.com</a><span class="sep">/</span><span>graphics</span><span class="sep">/</span><span class="here">{esc(name)}</span></nav>
+<header class="mast wrap">
+<h1 class="h1">Ariadne <span class="dot">&middot;</span> components</h1>
+<p class="tag">{esc(site["tagline"])}, running in your browser in
+<a href="https://github.com/transfix/libcvc">libcvc</a>'s Ariadne shell, from CyberPC&nbsp;Angel.</p>
+</header>
+<main class="wrap">
+<p class="prompt" aria-hidden="true"><span class="u">guest</span><span class="p">@</span><span class="u">cyberpcangel</span>:~/{esc(name)}$ <span class="c">ls components/</span><span class="cur"></span></p>
+<p class="lede">Each one is an <code>.ari</code> document, a piece of an app or a whole one, and
+they run in libcvc's stock hosts: <strong>arigl</strong>
+in a window, <strong>arigl-web</strong> in a browser, <strong>ari</strong> in a terminal, and the
+<strong>Ariadne shell</strong>, which runs them as its applications. No compiled code, no custom
+host.</p>
+<p class="cta"><a class="btn" href="shell/">{esc(shell["label"])} &rarr;</a>
+<a class="pill" href="shell/ari.html">the shell in a terminal page</a></p>
 <p class="note">{esc(shell["about"])} The live pages run arigl-web, libcvc's Ariadne host compiled
 to WebAssembly: they need WebAssembly JSPI (Chrome 137, Firefox 153 or Safari 27 and later) and
 download about 60 MB the first time.</p>
-<nav aria-label="Components"><ul class="toc">{toc}<li><a href="{esc(repo)}">GitHub</a></li></ul></nav>
-</div>
-</header>
-<main class="wrap">
+<ul class="toc" aria-label="Components">{toc}<li><a href="{esc(repo)}">github</a></li></ul>
 {body}
 </main>
 <footer class="wrap site-foot">
-<p>MIT licensed, <a href="{esc(repo)}">{esc(repo.removeprefix("https://"))}</a>. The earth's imagery is
-NASA's (Blue Marble, Black Marble, MODIS via GIBS, the CGI Moon Kit) and NOAA's (ETOPO 2022);
-NASA and NOAA do not endorse this project.</p>
+<p>From <a href="https://cyberpcangel.com/">CyberPC&nbsp;Angel,&nbsp;LLC</a> (<a href="https://github.com/{esc(org)}">{esc(org)}</a>):
+<a href="{esc(repo)}">{esc(repo.removeprefix("https://"))}</a>, MIT licensed. Built on
+<a href="https://github.com/transfix/libcvc">libcvc</a>, packages by <a href="https://cvcpkg.org">cvcpkg</a>.
+More in the browser: <a href="https://cyberpcangel.com/cvcgl/">cvcGL &middot; WebAssembly examples</a>.</p>
+<p>The earth's imagery is NASA's (Blue Marble, Black Marble, MODIS via GIBS, the CGI Moon Kit) and
+NOAA's (ETOPO 2022); NASA and NOAA do not endorse this project.</p>
 </footer>
 </body>
 </html>
