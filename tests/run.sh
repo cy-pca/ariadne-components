@@ -12,12 +12,13 @@
 #     requirements a host without GL lists;
 #  2. arigl, the component alone: the globe is the main view (the SPA's look: clouds, glow,
 #     stars), at the framings and the sun's angles, the sun itself from the night side, the moon
-#     (the system framing), the moon's shadow on the earth at the 2026-08-12 eclipse, and through
+#     (the system framing), the moon's shadow on the earth at the 2026-08-12 eclipse, the zoom
+#     framing low over New Zealand, and through
 #     WebGL2's low-memory mapper (CVCGL_LOWMEM_MAPPER=force), the mapper the browser draws with;
 #  3. arigl, the app: the globe as the main screen;
 #  4. the Ariadne shell (libcvc's shell.ari, in arigl): Earth from the catalog in its viewer
 #     window, and as the shell's main screen;
-#  5. arigl --terminal: the live scene behind the widgets, in half-blocks;
+#  5. arigl --terminal: the live scene behind the widgets, in half-blocks, and zoomed;
 #  6. ari, FTXUI and tvision: the pre-rendered globe, in a window and as the main window;
 #  7. bin/earth --dry-run: the host it picks and what it passes.
 set -uo pipefail
@@ -131,6 +132,18 @@ else fail "arigl: the 2026-08-12 eclipse: no shadow" "$work/ecl.txt"; fi
 shot earth-close -- "$comp" "${fixed[@]}" --framing close
 check_png "arigl: --framing close, the satellite's view" "$out/earth-close.png" \
   --box 0,0.3,1,1 --min-earth 0.15 --max-corner -1
+# the zoom framing: 1500 km over New Zealand's South Island near its noon, the ground and the sea
+# filling the view (low down the clipping range is set, or the fitted one would cut the ground
+# away and show the far side from inside), and through the low-memory mapper too
+zoom=(--framing zoom --place -43.5,170.5)
+shot earth-zoom -- "$comp" "${fixed[@]}" "${zoom[@]}"
+check_png "arigl: --framing zoom, low over a place: ground and sea fill the view" "$out/earth-zoom.png" \
+  --box 0,0.06,1,1 --min-earth 0.6 --min-blue 0.2 --max-corner -1
+check_not "arigl: ... with no shader error" "$out/earth-zoom.log" "ERR|" "shader failed"
+shot earth-zoom-lowmem CVCGL_LOWMEM_MAPPER=force -- "$comp" "${fixed[@]}" "${zoom[@]}"
+check_png "arigl: the zoom through WebGL2's low-memory mapper" "$out/earth-zoom-lowmem.png" \
+  --box 0,0.06,1,1 --min-earth 0.6 --min-blue 0.2 --max-corner -1
+check_not "arigl: ... with no shader error" "$out/earth-zoom-lowmem.log" "ERR|" "Shader" "shader failed"
 shot earth-lowmem CVCGL_LOWMEM_MAPPER=force -- "$comp" "${fixed[@]}"
 check_png "arigl: WebGL2's low-memory mapper draws the same globe (its shaders compile there)" \
   "$out/earth-lowmem.png" --box 0.3,0.1,0.7,0.9 --min-earth 0.22 --min-cloud 0.01
@@ -163,6 +176,10 @@ check_png "shell: Earth as the shell's main screen, behind its windows" "$out/sh
   "$comp" "${fixed[@]}" >"$out/terminal-arigl.txt" 2>"$out/terminal-arigl.log"
 check_png "arigl --terminal: the live scene, in half-blocks" "$out/terminal-scene.png" --min-earth 0.06
 check "arigl --terminal: the widgets over it" "$out/terminal-arigl.txt" "Windows"
+"$ARIGL" snapshot --terminal --ansi --width 100 --height 32 --frames 40 --png "$out/terminal-zoom.png" \
+  "$comp" "${fixed[@]}" "${zoom[@]}" >"$out/terminal-zoom.txt" 2>"$out/terminal-zoom.log"
+check_png "arigl --terminal: the zoom framing (its camera, viewers.terminal, written too)" \
+  "$out/terminal-zoom.png" --box 0,0.1,1,1 --min-earth 0.6 --min-blue 0.2 --max-corner -1
 
 # --- 6. ari: no GL ----------------------------------------------------------------------------
 

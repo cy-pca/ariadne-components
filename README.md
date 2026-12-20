@@ -23,10 +23,11 @@ tests/, ci/        the tests and what CI runs them with
 
 The earth and the moon under the sun, where they are now: NASA's Blue Marble, lit for the date
 and the UTC time (the sub-solar point and the season's tilt from a low-precision solar
-ephemeris), the sun glinting on the oceans, the relief bump-mapped, the cities' lights on the
-night side, two layers of evolving clouds, the glow of the atmosphere round the limb, the sun in
-the sky, and the moon where a lunar ephemeris puts it, in its phase, its shadow falling on the
-earth when it hides the sun. It began as TX.WTF's old WebGL page background (cy-pca/txwtf-spa
+ephemeris), the sun glinting on the oceans, the land's relief and the sea floor's from NOAA's
+ETOPO 2022, the cities' lights on the night side, two layers of evolving clouds, the glow of the
+atmosphere round the limb, the sun in the sky, and the moon where a lunar ephemeris puts it, in
+its phase, its shadow falling on the earth when it hides the sun. It can be zoomed in on, low
+over a place. It began as TX.WTF's old WebGL page background (cy-pca/txwtf-spa
 `web/js/backgrounds/earth.js`, three.js), and it runs both ways: as the main screen (the
 full-window main view behind every window) and in a viewer window.
 
@@ -39,6 +40,8 @@ full-window main view behind every window) and in a viewer window.
 | ![](docs/img/earth-sunrise.jpg) | ![](docs/img/earth-eclipse.jpg) | ![](docs/img/earth-system.jpg) |
 | **ari** (FTXUI, no GL): the main window | **ari** (tvision): its window | **Close** (`--framing close`), the SPA's satellite view |
 | ![](docs/img/earth-ari-main-window.jpg) | ![](docs/img/earth-ari-tvision-window.jpg) | ![](docs/img/earth-close.jpg) |
+| **Zoomed** (`--framing zoom --place -40,172 --altitude 2500`): New Zealand, its shelves and the trenches to its north-east | **Japan** (`--place 37,142 --altitude 2500`): its relief and the Japan Trench | **The same view before ETOPO**: the GEBCO bump map's steps |
+| ![](docs/img/earth-zoom.jpg) | ![](docs/img/earth-zoom-japan.jpg) | ![](docs/img/earth-zoom-before.jpg) |
 
 | | |
 |---|---|
@@ -97,7 +100,9 @@ Given on the command line (or a `load:`'s `argv:`), and live afterwards under `e
 | `--moon-distance D` | the moon's distance as drawn, earth radii, or `true` (about 60; then it is seldom in view). Its shadow always comes from the real distances | 10 |
 | `--sun DEG` | where the camera is: the angle at the earth from the sun round to it. 0 lights the whole face, 90 puts the terminator down the middle, 180 looks at the night side | 30 |
 | `--size X` | the globe's size | 1 |
-| `--framing F` | `center`; `right` or `left` (beside text, for a background); `close` (near the surface, as the SPA's satellite view); `sunrise` (from the night side, the sun coming up past the limb); `system` (back far enough to see the moon go round) | `center` |
+| `--framing F` | `center`; `right` or `left` (beside text, for a background); `close` (near the surface, as the SPA's satellite view); `sunrise` (from the night side, the sun coming up past the limb); `system` (back far enough to see the moon go round); `zoom` (low over a place, looking north across it) | `center` |
+| `--place LAT,LON` | `zoom`: the place, in degrees, south and west negative. It turns with the earth and the camera follows it. Without it, the point that faces the camera at the `--sun` angle, with the ground turning under it | the point facing the camera |
+| `--altitude KM` | `zoom`: the camera's height over the place. The mouse wheel changes it after that | 1500 |
 | `--view V` | `window` or `main`: where a shell or host shows it as it opens (`main` asks for the main view, `request.main_view`) | `window` |
 
 ### Hosts
@@ -127,13 +132,13 @@ granted by a shell or a host that wants to let it ask).
   - `--sun` and `--framing` move the camera, not the sun.
 - **The globe's texture is an atlas** (`components/earth/textures/earth_atlas.jpg`,
   `tools/make_textures.py`).
-  - The day map fills its top two thirds. Below it are the ocean mask (red), the city lights
-    (green) and the land's height (blue).
+  - The day map fills its top half. Below it, at the same resolution, are the ocean mask (red),
+    the city lights (green) and the elevation (blue: ETOPO's, below).
   - The material's `uv:` maps the mesh onto the day map, so a host that runs no shaders draws
     the plain globe.
   - The shader is a `shader: fragment:` splice after VTK's texture step. It reads the bottom
-    third: it bump-maps the height, keeps the sun's glint to the water, and lights the night
-    side's cities.
+    half: it bump-maps the land, shades the sea by its depth, keeps the sun's glint to the water,
+    and lights the night side's cities.
   - The splice uses only names both of VTK's polydata mappers have by then (the desktop's and
     WebGL2's low-memory one), which the tests check with `CVCGL_LOWMEM_MAPPER=force`.
 - **The clouds** are two shells, 0.6% and 1.2% above the ground, drifting east over it.
@@ -151,23 +156,43 @@ granted by a shell or a host that wants to let it ask).
     penumbra, and the umbra's dark spot in a total eclipse; at 2026-08-12 17:46 UTC it lies over
     Iceland.
 - **The glow** is a sphere 6% larger, brightest just outside the limb.
+- **The relief** is NOAA's ETOPO 2022 (60 arc-seconds), in the atlas's blue channel: the land's
+  height and the sea floor's depth, signed and square-root companded so the plains and the shelves
+  keep their detail.
+  - The shader bump-maps the land, its relief exaggerated about 18 times. Its slope is taken from
+    four taps a texel apart, not from screen derivatives, so a close view is smooth rather than
+    faceted texel by texel.
+  - The water stays flat for the glint. The sea is lighter over the shelves and darker over the
+    deep, and its floor's slopes show through it, most where it is shallow.
+- **The zoom** puts the orbit camera's centre on the place and works out its angles from the
+  place's up and north every tick, with a small polynomial `atan2` (the DSL has none yet). Low over
+  the ground the camera's clipping range is set rather than fitted, since the fitted one, sized to
+  the sky, would cut the ground away. The cloud layers thin out there, the 2002 map being too
+  coarse to look at from so close.
+  - The atlas is all the detail there is for now. Finer tiers of ETOPO (packaged in cvcpkg,
+    fetched as the view needs them) and libcvc's scene-graph LOD to switch them are the next
+    step.
 
 ### Offline, and fresher clouds
 
-Everything the earth draws ships with it: the textures in this repository and its cvcpkg package,
-and their NASA sources in the `nasa-earth-imagery` package. A native host with no network draws it
-all, the clouds from the last cloud maps packaged. Newer daily maps come by remaking the textures
-from a newer `nasa-earth-imagery` (`tools/make_textures.py`).
+Everything the earth draws ships with it: the textures in this repository and its cvcpkg
+package, and their sources in the `nasa-earth-imagery` and `noaa-etopo-2022` packages. A native
+host with no network draws it all, the clouds from the last cloud maps packaged. Newer daily maps
+come by remaking the textures from a newer `nasa-earth-imagery` (`tools/make_textures.py`).
 
 ### Assets
 
-NASA imagery (Blue Marble Next Generation, The Blue Marble 2002 clouds, Black Marble 2016, GEBCO's
-relief as NASA's Earth Observatory draws it, MODIS daily cloud fraction from GIBS, the CGI Moon
-Kit), credited in [`components/earth/NOTICE.md`](components/earth/NOTICE.md) with each source
-file's URL and checksum. `tools/make_textures.py` remakes the textures from those files (the `nasa-earth-imagery` cvcpkg
-package's `share/nasa-earth-imagery`), and `tools/render-frames.sh` the terminal frames from the
-scene. The SPA's own textures had no licence
-and are not used.
+NASA imagery (Blue Marble Next Generation, The Blue Marble 2002 clouds, Black Marble 2016, MODIS
+daily cloud fraction from GIBS, the CGI Moon Kit) and NOAA NCEI's ETOPO 2022 relief, credited in
+[`components/earth/NOTICE.md`](components/earth/NOTICE.md) with each source file's URL and
+checksum.
+
+- `tools/make_textures.py` remakes the textures from those files: the `nasa-earth-imagery`
+  cvcpkg package's `share/nasa-earth-imagery`, and `noaa-etopo-2022`'s `share/noaa-etopo-2022`,
+  given as `--etopo`.
+- `tools/make_sphere.py` makes the sphere mesh, and `tools/render-frames.sh` the terminal frames
+  from the scene.
+- The SPA's own textures had no licence and are not used.
 
 ## Packaging
 
@@ -185,8 +210,9 @@ ARIGL=~/deps/bin/arigl ARI=~/deps/bin/ari tests/run.sh
 
 `tests/run.sh` snapshots the earth in each host (arigl's window, its low-memory mapper, the
 shell's viewer window and main screen, arigl --terminal, ari with FTXUI and tvision) and checks
-every picture for a lit globe under a dark sky (`tests/check_png.py`); `tests/web.sh` does the
-same for the web page in headless Chromium (Playwright's, from cvcpkg). CI
+every picture for a lit globe under a dark sky (`tests/check_png.py`), and zoomed, that the
+ground fills the view; `tests/web.sh` does the same for the web page, zoomed too, in headless
+Chromium (Playwright's, from cvcpkg). CI
 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs it on the packaged hosts from
 cvcpkg.org, under Xvfb, and keeps the pictures as the `screenshots` artifact.
 
