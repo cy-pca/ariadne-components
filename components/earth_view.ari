@@ -159,8 +159,10 @@ init: |
     ; The terminal's frames: beside this document when it runs on its own. Mounted, an image's
     ; relative file:// resolves against the outermost document, not this one (the scene's
     ; textures do resolve here), so then they are the installed copy's, by cvc://.
-    (state-set "term.frames" (if (= (state-root-path) "") "file://earth/frames/earth_"
-                                 "cvc://components/ariadne-components/earth/frames/earth_"))
+    ; (A document on its own has its root at ui.docs.ari; a mounted one under its .includes.)
+    (state-set "term.frames" (if (string.contains (state-root-path) ".includes.")
+                                 "cvc://components/ariadne-components/earth/frames/earth_"
+                                 "file://earth/frames/earth_"))
     (state-set "tree.earth_controls.open" "0")
     (earth-apply))
 
