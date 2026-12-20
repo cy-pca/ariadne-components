@@ -20,16 +20,23 @@ find "${SHARE}" -type d -exec chmod 0755 {} +
 find "${SHARE}" -type f -exec chmod 0644 {} +
 
 # Each component again where cvc:// finds it. A load: of it needs the whole document (its scene,
-# init: and on_tick:), so it's a copy, its asset paths (the lines naming components/<x>/ files:
-# a source file, a texture, a picture) pointed back at share/ariadne-components/components/.
+# init: and on_tick:), so it's a copy, its scene's files (a source file, a texture) and the
+# picture it asks to set pointed back at share/ariadne-components/components/. Its terminal
+# frames are copied beside it too: an image: in a mounted document finds them only by cvc://
+# (components/earth_view.ari, "The terminal's frames").
 up=../../../../ariadne-components/components
 for f in "${SRC}"/components/*.ari; do
   name=$(basename "$f")
   sed -E \
     -e "s#((file|texture): )([a-z_]+/)#\\1${up}/\\3#" \
-    -e "s#\"file://([a-z_]+/)#\"file://${up}/\\1#g" \
     -e "s#(\"image\\.src\" \")([a-z_]+/)#\\1${up}/\\2#" \
     "$f" >"${CVC}/${name}"
+done
+for d in "${SRC}"/components/*/frames; do
+  [ -d "$d" ] || continue
+  rel=${d#"${SRC}/components/"}
+  install -d "${CVC}/${rel}"
+  install -m 0644 "$d"/* "${CVC}/${rel}/"
 done
 
 install -m 0755 "${SRC}/bin/earth" "${CVC_INSTALL_DIR}/bin/earth"

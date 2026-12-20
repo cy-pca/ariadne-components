@@ -156,6 +156,11 @@ init: |
     (state-set "earth.paused" "0")
     (state-set "earth.start_time" (str (earth-turn-time (earth-start-turn))))
     (state-set "earth.has_scene" (if (has? "gl.scene") "1" "0"))
+    ; The terminal's frames: beside this document when it runs on its own. Mounted, an image's
+    ; relative file:// resolves against the outermost document, not this one (the scene's
+    ; textures do resolve here), so then they are the installed copy's, by cvc://.
+    (state-set "term.frames" (if (= (state-root-path) "") "file://earth/frames/earth_"
+                                 "cvc://components/ariadne-components/earth/frames/earth_"))
     (state-set "tree.earth_controls.open" "0")
     (earth-apply))
 
@@ -245,7 +250,7 @@ windows:
     visible_when: (not (has? "gl.scene"))
     children:
       - image: Earth
-        bind: (string.join (list "file://earth/frames/earth_" (state-get "term.frame") ".jpg") "")
+        bind: (string.join (list (state-get "term.frames") (state-get "term.frame") ".jpg") "")
         size: [400, 400]
         fit: contain
       - text: "The globe turns a frame every 1/24 of a turn. arigl draws it live."

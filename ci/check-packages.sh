@@ -34,6 +34,7 @@ for f in bin/earth share/ariadne-components/apps/earth/main.ari share/ariadne-co
          share/ariadne-components/components/earth/textures/stars.jpg \
          share/ariadne-components/components/earth/frames/earth_0.jpg \
          share/ariadne-components/components/earth/frames/earth_23.jpg \
+         share/libcvc/ariadne/components/ariadne-components/earth/frames/earth_0.jpg \
          share/doc/ariadne-components/NOTICE-earth.md; do
   [ -e "$prefix/$f" ] || missing="$missing $f"
 done

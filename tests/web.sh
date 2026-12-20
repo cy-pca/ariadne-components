@@ -28,7 +28,7 @@ server=$!
 trap 'kill "$server" 2>/dev/null; rm -rf "$work"' EXIT
 for _ in $(seq 50); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 0.1; done
 
-"$pw/bin/node" "$root/tests/web_shot.js" "$pw" "http://127.0.0.1:$port/" "$out/web.png" 45 1024x640 \
+"$pw/bin/node" "$root/tests/web_shot.js" "$pw" "http://127.0.0.1:$port/" "$out/web.png" 45 800x500 \
   >"$out/web-console.txt" 2>"$out/web-shot.err"
 if [ -s "$out/web.png" ]; then pass "web: the page ran ($(head -1 "$out/web-console.txt"))"; else fail "web: no picture" "$out/web-shot.err"; fi
 check "web: it fetched the document set and ran it" "$out/web-console.txt" "/apps/earth/main.ari:" "file(s) from"
