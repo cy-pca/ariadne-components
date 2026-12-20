@@ -45,7 +45,7 @@ full-window main view behind every window) and in a viewer window.
 | `components/earth_view.ari` | the globe: the scene, its settings, and a terminal fallback |
 | `apps/earth/main.ari` | the earth app: the globe as the main screen, with a View menu that moves it into a window and back |
 | `apps/catalog.json` | the shell's catalog: Apps > Earth |
-| `bin/earth` | the launcher |
+| `bin/earth`, `bin/earth.cmd` | the launcher (POSIX sh; Windows cmd) |
 
 ### Running it
 

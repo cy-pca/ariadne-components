@@ -46,6 +46,7 @@ build:
 package:
   files:
     - bin/earth
+    - bin/earth.cmd
     - share/ariadne-components/
     - share/libcvc/ariadne/components/ariadne-components/
     - share/doc/ariadne-components/
