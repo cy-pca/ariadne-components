@@ -1,0 +1,179 @@
+/* site/style.css: the GitHub Pages gallery (site/build.py), in the look of CyberPC Angel's cvcGL
+   page (cyberpcangel.com/cvcgl): a dark navy CRT with magenta and cyan glows, faint scanlines,
+   VT323 for the terminal voice and Gentium Book Basic for reading, neon pills for the demos. */
+:root {
+  color-scheme: dark;
+  --bg: #06070f;
+  --panel: rgba(12, 14, 42, 0.60);
+  --panel-2: rgba(8, 10, 30, 0.72);
+  --border: rgba(130, 130, 255, 0.22);
+  --ink: #cfd2f5;                       /* body text */
+  --bright: #ecedff;                    /* emphasis */
+  --dim: #8b90c8;
+  --magenta: #ff00ff;
+  --cyan: #00ffff;
+  --phos: rgba(200, 200, 255, 0.92);    /* CRT phosphor blue-white */
+  --serif: 'Gentium Book Basic', Georgia, 'Times New Roman', serif;
+  --term: 'VT323', Consolas, ui-monospace, monospace;
+  --mono: Consolas, Monaco, 'DejaVu Sans Mono', ui-monospace, monospace;
+  --radius: 12px;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--serif); font-size: 17px; line-height: 1.7;
+  background:
+    radial-gradient(1100px 520px at 22% -8%, rgba(255, 0, 255, 0.14), transparent 60%),
+    radial-gradient(1000px 520px at 88% 4%, rgba(0, 255, 255, 0.10), transparent 62%),
+    var(--bg);
+  background-attachment: fixed;
+}
+/* faint CRT scanlines, kept low so the text stays crisp */
+body::after {
+  content: ""; position: fixed; inset: 0; z-index: 9999; pointer-events: none;
+  background: repeating-linear-gradient(to bottom,
+    rgba(140, 150, 255, 0) 0, rgba(140, 150, 255, 0) 2px, rgba(140, 150, 255, 0.035) 3px);
+}
+a { color: var(--cyan); text-decoration: none; }
+a:hover, a:focus-visible { color: #baffff; text-shadow: 0 0 8px rgba(0, 255, 255, 0.55); }
+strong { color: var(--bright); font-weight: 700; }
+
+.wrap { max-width: 980px; margin: 0 auto; padding: 0 16px; }
+
+/* the breadcrumb, echoing the terminal chrome */
+.topbar {
+  max-width: 980px; margin: 0 auto; padding: 14px 16px 0;
+  font-family: var(--term); font-size: 20px; letter-spacing: .5px; color: var(--dim);
+}
+.topbar a { color: var(--phos); }
+.topbar .sep { color: rgba(255, 0, 255, 0.55); padding: 0 .35em; }
+.topbar .here { color: var(--phos); }
+
+/* the masthead */
+.mast { text-align: center; padding: 34px 0 10px; }
+.h1 {
+  font-family: var(--term); font-weight: 400; line-height: 1;
+  font-size: clamp(40px, 8vw, 74px); margin: 0 0 10px; color: var(--phos);
+  text-shadow: 0 0 4px rgba(200, 200, 255, 0.9), 0 0 16px rgba(120, 120, 255, 0.55);
+  overflow-wrap: anywhere;
+}
+.h1 .dot { color: var(--magenta); text-shadow: 0 0 10px rgba(255, 0, 255, 0.8); }
+.mast .tag { margin: 0 auto; max-width: 660px; color: var(--dim); font-size: 18px; }
+
+/* the terminal prompt */
+.prompt {
+  font-family: var(--term); font-size: 22px; color: var(--phos); line-height: 1.3;
+  margin: 34px 0 6px; text-shadow: 0 0 6px rgba(200, 200, 255, 0.5); overflow-wrap: anywhere;
+}
+.prompt .u { color: var(--cyan); }
+.prompt .p { color: var(--magenta); }
+.prompt .c { color: var(--bright); }
+.prompt .cur {
+  display: inline-block; width: .6ch; height: 1em; background: var(--phos);
+  box-shadow: 0 0 8px var(--phos); animation: blink 1.1s steps(1) infinite; margin-left: 2px;
+  transform: translateY(3px);
+}
+@keyframes blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .prompt .cur { animation: none; } }
+
+.lede { font-size: 18px; }
+.note { color: var(--dim); font-size: 15.5px; margin: 10px 0 0; }
+
+h2 {
+  font-family: var(--term); font-weight: 400; letter-spacing: .5px;
+  font-size: 30px; color: var(--bright); margin: 56px 0 14px; padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  text-shadow: 0 0 10px rgba(120, 120, 255, 0.35);
+}
+h2::before { content: "▸ "; color: var(--magenta); text-shadow: 0 0 10px rgba(255, 0, 255, 0.7); }
+h3 {
+  font-family: var(--term); font-size: 25px; font-weight: 400; line-height: 1.2;
+  margin: 0 0 8px; color: var(--phos); text-shadow: 0 0 8px rgba(200, 200, 255, 0.4);
+}
+
+code, pre { font-family: var(--mono); font-size: 14px; }
+code {
+  background: rgba(0, 255, 255, 0.07); color: #a8f6ff; padding: 1px 6px; border-radius: 4px;
+  border: 1px solid rgba(0, 255, 255, 0.14); overflow-wrap: anywhere;
+}
+pre {
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px;
+  padding: 15px 17px; overflow-x: auto; color: #cbd0ff; margin: 10px 0;
+  box-shadow: inset 0 0 26px rgba(80, 90, 200, 0.10);
+}
+pre code { background: none; border: none; padding: 0; color: inherit; overflow-wrap: normal; }
+
+/* glowing navy panels, like the site's terminal panel */
+.panel {
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: 0 0 14px rgba(90, 90, 255, 0.16), inset 0 0 30px rgba(60, 70, 180, 0.08);
+}
+
+/* neon pills: the gradient one is the way in, the outlined ones the other demos */
+.btn, .pill {
+  display: inline-block; font-family: var(--term); font-size: 20px; letter-spacing: .5px;
+  line-height: 1.35; padding: 5px 20px; border-radius: 9999px;
+}
+.btn {
+  color: #05060f; background: linear-gradient(90deg, var(--magenta), var(--cyan));
+  box-shadow: 0 0 14px rgba(255, 0, 255, 0.35), 0 0 14px rgba(0, 255, 255, 0.25);
+}
+.btn:hover, .btn:focus-visible {
+  color: #05060f; filter: brightness(1.12); text-shadow: none;
+  box-shadow: 0 0 20px rgba(255, 0, 255, 0.55), 0 0 20px rgba(0, 255, 255, 0.45);
+}
+.pill {
+  color: var(--phos); background: var(--panel-2); border: 1px solid var(--border);
+  transition: border-color .2s, box-shadow .2s;
+}
+.pill:hover, .pill:focus-visible {
+  color: #baffff; border-color: rgba(0, 255, 255, 0.45);
+  box-shadow: 0 0 14px rgba(0, 255, 255, 0.25);
+}
+.cta, .demos { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0 0; }
+
+.toc { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 22px; padding: 0; margin: 22px 0 0;
+  font-family: var(--term); font-size: 20px; }
+.toc li::before { content: "./"; color: var(--magenta); }
+
+/* a component */
+.component { padding: 4px 0 8px; }
+.tagline { margin: 0 0 18px; color: var(--dim); font-size: 18px; }
+.hero { position: relative; display: block; overflow: hidden; padding: 0; transition: box-shadow .25s, border-color .25s; }
+.hero img { display: block; width: 100%; height: auto; }
+.hero:hover, .hero:focus-visible {
+  border-color: rgba(0, 255, 255, 0.35); text-shadow: none;
+  box-shadow: 0 0 22px rgba(0, 255, 255, 0.22), inset 0 0 30px rgba(60, 70, 180, 0.10);
+}
+.hero .btn { position: absolute; left: 16px; bottom: 16px; }
+.summary { margin: 20px 0 0; }
+
+.gallery { list-style: none; padding: 0; margin: 28px 0 0; display: grid; gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.gallery li { margin: 0; padding: 0; overflow: hidden; transition: box-shadow .25s, border-color .25s, transform .25s; }
+.gallery li:hover { border-color: rgba(0, 255, 255, 0.35); transform: translateY(-2px);
+  box-shadow: 0 0 22px rgba(0, 255, 255, 0.22), inset 0 0 30px rgba(60, 70, 180, 0.10); }
+.gallery a { display: block; }
+.gallery img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover;
+  border-bottom: 1px solid var(--border); background: #05060f; }
+.gallery span { display: block; padding: 8px 12px 10px; color: var(--ink); font-size: 15px; line-height: 1.5; }
+
+.details { display: grid; gap: 18px; margin: 28px 0 0;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); }
+.detail { padding: 18px 20px; min-width: 0; }
+.detail p { margin: 0 0 8px; font-size: 15.5px; line-height: 1.6; }
+.options { margin: 0; font-size: 15.5px; line-height: 1.55; }
+.options dt { color: var(--bright); font-weight: 700; margin-top: 10px; overflow-wrap: anywhere; }
+.options dt:first-child { margin-top: 0; }
+.options dd { margin: 2px 0 0; color: var(--dim); }
+.links { margin: 20px 0 0; font-family: var(--term); font-size: 20px; }
+.links .sep { color: rgba(255, 0, 255, 0.55); padding: 0 .4em; }
+
+.site-foot {
+  margin-top: 64px; padding-top: 18px; padding-bottom: 56px; color: var(--dim); font-size: 15px;
+  border-top: 1px solid var(--border);
+}
+.site-foot p { margin: 0 0 8px; }
+.site-foot a { color: var(--phos); }

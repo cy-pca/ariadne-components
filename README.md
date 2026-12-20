@@ -5,6 +5,10 @@ components and apps, written as `.ari` documents, for any project built on libcv
 hosts (`ari`, `arigl`, and the arigl-web / ari wasm pages). They run in the stock, packaged hosts:
 no compiled code, no custom host, and the terminal is a first-class place to run them.
 
+**Try them live: https://cy-pca.github.io/ariadne-components/** shows every component, and runs
+them in libcvc's Ariadne shell in a web page: pick one from its Launcher or Apps menu. It needs a
+browser with WebAssembly JSPI (Chrome 137, Firefox 153 or Safari 27 and later).
+
 ## Layout
 
 ```
@@ -14,6 +18,7 @@ components/        components shared between apps and other projects, each with 
                    components/<name>/ and their notices next to them
 bin/               launchers
 web/               the web page's config, and the script that stages it beside arigl-web
+site/              the GitHub Pages site: its manifest, build script and stylesheet
 recipes/           the cvcpkg recipe (ariadne-components)
 tools/             what made the assets (meshes, textures, pre-rendered frames)
 tests/, ci/        the tests and what CI runs them with
@@ -245,6 +250,29 @@ file's URL and checksum.
 - `tools/make_sphere.py` makes the sphere mesh, and `tools/render-frames.sh` the terminal frames
   from the scene.
 - The SPA's own textures had no licence and are not used.
+
+## The site
+
+`site/build.py` builds the GitHub Pages site from `site/components.json`, one entry per
+component (its pictures, demos, usage and options):
+
+- the gallery, `index.html`;
+- `shell/`: libcvc's Ariadne shell (`shell.ari`, from the libcvc tag of the arigl-web release) on
+  `apps/catalog.json`, every component one of its applications;
+- `<slug>/`: each component's own app, whose demo links add its options as `?arg=`.
+
+<img src="docs/img/site-gallery.jpg" alt="The site's gallery: the components, their demos and pictures" width="49%"> <img src="docs/img/site-shell.jpg" alt="The shell page: the Launcher, and the earth open in its viewer window" width="49%">
+
+The pages share one copy of arigl-web (`web/`) and of the documents (`files/`).
+[`.github/workflows/pages.yml`](.github/workflows/pages.yml) builds it on every push and pull
+request and checks it in headless Chromium (`tests/site.sh`), then deploys it from `main`. A new
+component joins the site with an entry in `site/components.json` and its app in
+`apps/catalog.json`.
+
+```sh
+python3 site/build.py <prefix>/share/arigl-web <libcvc>/src/cvc/ariadne/components/shell.ari _site
+python3 -m http.server -d _site    # then http://localhost:8000/
+```
 
 ## Packaging
 

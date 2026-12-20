@@ -1,0 +1,174 @@
+{
+  "title": "ariadne-components",
+  "tagline": "Components and apps for Ariadne, written as .ari documents",
+  "repo": "https://github.com/cy-pca/ariadne-components",
+  "components": [
+    {
+      "slug": "earth",
+      "title": "Earth",
+      "tagline": "The earth and the moon under the sun, where they are now.",
+      "summary": "NASA's Blue Marble lit for the date and the UTC time, the sun glinting on the oceans, ETOPO 2022's relief and sea depth bump-mapped, the cities' lights on the night side, two layers of clouds (today's from NASA GIBS where the network reaches it, else the last packaged days), the glow of the atmosphere, the sun in the sky, and the moon where it is, in its phase, its shadow falling on the earth when it hides the sun. It runs as an app's main screen or in a viewer window, and zooms in low over a place.",
+      "document": "components/earth_view.ari",
+      "app": "apps/earth/main.ari",
+      "cvc": "cvc://components/ariadne-components/earth_view.ari",
+      "hero": {
+        "src": "img/earth-main-screen.jpg",
+        "alt": "The earth as the main screen: the sunlit Pacific, clouds and the glow round the limb, under stars"
+      },
+      "demos": [
+        {
+          "label": "Open it in the shell",
+          "shell": true,
+          "args": [
+            "--open",
+            "earth"
+          ],
+          "primary": true
+        },
+        {
+          "label": "The globe as the main screen",
+          "args": []
+        },
+        {
+          "label": "Sunrise from orbit",
+          "args": [
+            "--framing",
+            "sunrise"
+          ]
+        },
+        {
+          "label": "The 2026-08-12 eclipse",
+          "args": [
+            "--time",
+            "1786556760",
+            "--spin",
+            "0",
+            "--sun",
+            "35"
+          ]
+        },
+        {
+          "label": "Zoom: New Zealand",
+          "args": [
+            "--framing",
+            "zoom",
+            "--place",
+            "-40,172",
+            "--altitude",
+            "2500"
+          ]
+        },
+        {
+          "label": "The SPA's two-minute spin",
+          "args": [
+            "--spin",
+            "120"
+          ]
+        },
+        {
+          "label": "In a terminal (no GL)",
+          "page": "ari.html",
+          "args": []
+        }
+      ],
+      "gallery": [
+        {
+          "src": "img/earth-sunrise.jpg",
+          "caption": "Sunrise: the sun past the limb, the cities' lights on the night side"
+        },
+        {
+          "src": "img/earth-eclipse.jpg",
+          "caption": "2026-08-12 17:46 UTC: the moon's shadow over the North Atlantic"
+        },
+        {
+          "src": "img/earth-system.jpg",
+          "caption": "The moon where it is, in its phase (--framing system)"
+        },
+        {
+          "src": "img/earth-zoom.jpg",
+          "caption": "Zoomed low over New Zealand: ETOPO's relief, shelves and trenches"
+        },
+        {
+          "src": "img/earth-shell-window.jpg",
+          "caption": "In the Ariadne shell's viewer window"
+        },
+        {
+          "src": "img/earth-shell-main-screen.jpg",
+          "caption": "As the shell's main screen, behind its windows"
+        },
+        {
+          "src": "img/earth-host-background.jpg",
+          "caption": "A host document's background (load: with view: main)"
+        },
+        {
+          "src": "img/earth-arigl-terminal.jpg",
+          "caption": "arigl --terminal: the live scene in half-blocks"
+        },
+        {
+          "src": "img/earth-ari-main-window.jpg",
+          "caption": "ari, no GL: the hour's pre-rendered globe as the main window"
+        }
+      ],
+      "hosts": [
+        [
+          "arigl (a window) and arigl-web",
+          "the scene, with its shaders: the glint, the night lights, the clouds, the glow, the shadow"
+        ],
+        [
+          "arigl --terminal",
+          "the same scene rendered offscreen behind the widgets, in half-blocks or a kitty or Sixel terminal's pixels"
+        ],
+        [
+          "ari (FTXUI, tvision), no GL",
+          "the globe pre-rendered from the same scene for each hour of the day"
+        ],
+        [
+          "the Ariadne shell",
+          "Apps > Earth opens it in a viewer window; Show in the main view makes it the main screen"
+        ]
+      ],
+      "usage": "front: app.front                     # the application in the main view\nroot:\n  - load: cvc://components/ariadne-components/earth_view.ari\n    as: earth\n    view: main                       # behind every window; leave it out for a viewer window\n    argv: [--framing, right]",
+      "options": [
+        [
+          "--time T",
+          "the moment shown, seconds since 1970 UTC (default now)"
+        ],
+        [
+          "--spin S",
+          "seconds a turn: 86400 real time (the default), 120 the SPA's spin, 0 still"
+        ],
+        [
+          "--framing F",
+          "center, right, left, close, sunrise, system or zoom"
+        ],
+        [
+          "--place LAT,LON / --altitude KM",
+          "where and how high the zoom looks"
+        ],
+        [
+          "--sun DEG",
+          "where the camera is, as an angle from the sun"
+        ],
+        [
+          "--clouds, --live-clouds, --glow, --moon",
+          "and their --no- forms"
+        ],
+        [
+          "--weather S",
+          "seconds a day of the clouds' weather takes"
+        ],
+        [
+          "--view main",
+          "ask a shell or host for the main view as it opens"
+        ]
+      ],
+      "credits": "components/earth/NOTICE.md",
+      "web_config": "web/ariadne.config.json"
+    }
+  ],
+  "shell": {
+    "label": "Try them in the Ariadne shell",
+    "about": "libcvc's Ariadne shell (shell.ari), the application that runs other documents as its applications, in a web page. Its Launcher and its Apps menu list every component here: open one in its window, or put it in the main view from its menu.",
+    "catalog": "apps/catalog.json"
+  }
+}

@@ -1,0 +1,83 @@
+name: pages
+
+# The GitHub Pages site, https://cy-pca.github.io/ariadne-components/ (site/build.py): a gallery of
+# every component with live demos in arigl-web, libcvc's Ariadne host compiled to WebAssembly, and
+# libcvc's Ariadne shell in a web page, running every component as one of its applications.
+#
+#   build    arigl-web from cvcpkg.org, the Ariadne shell (components/shell.ari) from the libcvc
+#            tag of the same release, site/build.py, then tests/site.sh: the gallery's links, and
+#            the shell page and each component's page run in headless Chromium (cvcpkg's
+#            Playwright, as the web job in ci.yml). Every push and pull request.
+#   deploy   the built site to GitHub Pages, from main only.
+#
+# A newer arigl-web on cvcpkg.org reaches the site at the next push to main or a manual run.
+# GitHub-hosted runners only: this repository is public.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-cvcpkg
+      - name: arigl-web (cvcpkg) and the Ariadne shell of its release
+        run: |
+          set -euo pipefail
+          cvcpkg install arigl-web --platform wasm --no-deps --prefix ~/ac-web
+          v=$(sed -n 's/^  upstream_version: //p' ~/ac-web/share/libcvc-deps/arigl-web/manifest.yaml | tr -d '"')
+          [ -n "$v" ] || { echo "::error::no upstream_version in arigl-web's manifest" >&2; exit 1; }
+          echo "arigl-web $v"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/shell.ari" \
+            "https://raw.githubusercontent.com/transfix/libcvc/v$v/src/cvc/ariadne/components/shell.ari"
+      - name: site/build.py
+        run: python3 site/build.py ~/ac-web/share/arigl-web "$RUNNER_TEMP/shell.ari" _site
+      - name: Install Playwright and its headless Chromium (cvcpkg)
+        run: |
+          set -euo pipefail
+          cvcpkg install playwright playwright-chromium-headless-shell --prefix ~/ac-pw \
+            --config release --link shared --no-fallback-to-source
+      - name: Pillow and NumPy (the pictures' checks)
+        run: python3 -m pip install --quiet pillow numpy
+      - name: tests/site.sh
+        env:
+          EARTH_TEST_OUT: ${{ runner.temp }}/out
+        run: bash tests/site.sh _site ~/ac-pw
+      - name: Keep the pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: site-pictures
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
+        with:
+          path: _site
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
