@@ -32,6 +32,7 @@ for f in bin/earth share/ariadne-components/apps/earth/main.ari share/ariadne-co
          share/ariadne-components/components/earth/textures/earth_atlas.jpg \
          share/ariadne-components/components/earth/textures/clouds.jpg \
          share/ariadne-components/components/earth/textures/stars.jpg \
+         share/ariadne-components/components/earth/textures/moon_atlas.jpg \
          share/ariadne-components/components/earth/frames/earth_0.jpg \
          share/ariadne-components/components/earth/frames/earth_23.jpg \
          share/libcvc/ariadne/components/ariadne-components/earth/frames/earth_0.jpg \
@@ -72,7 +73,7 @@ DISPLAY=${DISPLAY:-:99} "$prefix/bin/earth" --dry-run >"$out/pkg-launcher.txt" 2
 check "packages: bin/earth runs the prefix's arigl on the prefix's app" "$out/pkg-launcher.txt" \
   "$prefix/bin/arigl 'run' '$prefix/share/ariadne-components/apps/earth/main.ari'"
 "$ARIGL" snapshot --width 960 --height 540 --frames 20 --png "$out/pkg-app.png" \
-  "$prefix/share/ariadne-components/apps/earth/main.ari" --start 0 --spin 0 >"$out/pkg-app.log" 2>&1
+  "$prefix/share/ariadne-components/apps/earth/main.ari" --time 1797638400 --spin 0 --weather 0 >"$out/pkg-app.log" 2>&1
 check_png "packages: the installed app draws the globe" "$out/pkg-app.png" --box 0.3,0.1,0.7,0.9 --min-earth 0.22
 
 finish
