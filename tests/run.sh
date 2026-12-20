@@ -10,16 +10,21 @@
 #
 #  1. arigl check and ari check: both documents load, with no warning but the optional
 #     requirements a host without GL lists;
+#     tests/gibs_decode.py: today's clouds' shader reads every colour of GIBS's colour map as its
+#     value, and no other colour as one;
 #  2. arigl, the component alone: the globe is the main view (the SPA's look: clouds, glow,
 #     stars), at the framings and the sun's angles, the sun itself from the night side, the moon
 #     (the system framing), the moon's shadow on the earth at the 2026-08-12 eclipse, and through
 #     WebGL2's low-memory mapper (CVCGL_LOWMEM_MAPPER=force), the mapper the browser draws with;
+#     today's clouds: from a stand-in for GIBS on 127.0.0.1 (tests/gibs_standin.py), they take the
+#     packaged days' place, in both mappers; a stand-in that fails or sends no map, no network,
+#     and ari change nothing; and from GIBS itself when it can be reached (skipped when not);
 #  3. arigl, the app: the globe as the main screen;
 #  4. the Ariadne shell (libcvc's shell.ari, in arigl): Earth from the catalog in its viewer
 #     window, and as the shell's main screen;
 #  5. arigl --terminal: the live scene behind the widgets, in half-blocks;
 #  6. ari, FTXUI and tvision: the pre-rendered globe, in a window and as the main window;
-#  7. bin/earth --dry-run: the host it picks and what it passes.
+#  7. bin/earth --dry-run: the host it picks and what it passes (GIBS allowed, or no network).
 set -uo pipefail
 
 # shellcheck source=tests/lib.sh
@@ -57,6 +62,11 @@ for doc in "$comp" "$app"; do
     fi
   fi
 done
+if python3 -P tests/gibs_decode.py "$comp" >"$work/decode.txt" 2>&1; then
+  pass "today's clouds' shader decodes GIBS's colour map ($(tail -1 "$work/decode.txt"))"
+else
+  fail "today's clouds' shader does not decode GIBS's colour map" "$work/decode.txt"
+fi
 
 # --- 2. the component alone in arigl ----------------------------------------------------------
 
@@ -137,6 +147,142 @@ check_png "arigl: WebGL2's low-memory mapper draws the same globe (its shaders c
 check_not "arigl: ... with no shader error" "$out/earth-lowmem.log" "ERR|" "Shader" "shader failed"
 check_not "arigl: the component's shaders compile" "$out/earth-alone.log" "ERR|" "shader failed"
 
+# Today's clouds. The document is copied beside its assets with GIBS's origin replaced by a
+# stand-in's on 127.0.0.1 (tests/gibs_standin.py), whose map for every day is cloud over the north
+# and clear sky over the south: once today's clouds are in, the globe's north is white and its
+# south is not. They need raster-paint (libcvc after 4.0.21): with an arigl that lacks it, the
+# checks that they come in are skipped, and the rest show that nothing changes and nothing is
+# asked of GIBS.
+serve_standin() { # serve_standin FILE LOG [--fail]: the stand-in, in the background ($port, the copy)
+  local file=$1 log=$2
+  shift 2
+  : >"$log"
+  : >"$work/port.txt"
+  python3 -P tests/gibs_standin.py serve "$file" --log "$log" "$@" >"$work/port.txt" 2>>"$out/standin.err" &
+  standin_pid=$!
+  port=
+  for _ in $(seq 50); do
+    port=$(head -1 "$work/port.txt")
+    [ -n "$port" ] && break
+    sleep 0.1
+  done
+  mkdir -p "$work/standin"
+  ln -sfn "$root/components/earth" "$work/standin/earth"
+  sed "s#https://gibs.earthdata.nasa.gov#http://127.0.0.1:$port#" "$comp" >"$work/standin/earth_view.ari"
+}
+stop_standin() { kill "$standin_pid" 2>/dev/null; wait "$standin_pid" 2>/dev/null; standin_pid=; }
+trap '[ -n "${standin_pid:-}" ] && kill "$standin_pid" 2>/dev/null; rm -rf "$work"' EXIT
+standin=$work/standin/earth_view.ari
+# hemispheres NAME PNG: the stand-in's clouds, over the north and not the south. Cloud is grey or
+# white (December's north is in the dusk); the equator is above the middle, the south toward the
+# sun. The packaged days are the other way round (more cloud over the Southern Ocean).
+hemispheres() {
+  python3 -P - "$2" >"$work/hemi.txt" 2>&1 <<'EOF'
+import sys, numpy as np
+from PIL import Image
+a = np.asarray(Image.open(sys.argv[1]).convert("RGB")).astype(float)
+h, w, _ = a.shape
+cloud = (a @ np.array([0.299, 0.587, 0.114]) > 90) & (a.max(axis=2) - a.min(axis=2) < 45)
+north = cloud[int(0.15 * h):int(0.33 * h), int(0.40 * w):int(0.60 * w)].mean()
+south = cloud[int(0.50 * h):int(0.85 * h), int(0.40 * w):int(0.60 * w)].mean()
+print(f"cloud over the north {north:.3f}, over the south {south:.3f}")
+sys.exit(0 if north > 0.25 and north > 2.5 * south else 1)
+EOF
+  if [ $? = 0 ]; then pass "$1 ($(tail -1 "$work/hemi.txt"))"; else fail "$1" "$work/hemi.txt"; fi
+}
+# globe_diff PNG PNG: the mean difference between the two pictures' globes
+globe_diff() {
+  python3 -P - "$1" "$2" 2>&1 <<'EOF'
+import sys, numpy as np
+from PIL import Image
+a, b = (np.asarray(Image.open(p).convert("RGB")).astype(float) for p in sys.argv[1:3])
+h, w, _ = a.shape
+print(f"{np.abs(a - b)[int(0.1 * h):int(0.9 * h), int(0.3 * w):int(0.7 * w)].mean():.2f}")
+EOF
+}
+# same NAME PNG PNG: the two pictures' globes match (the packaged days, unchanged)
+same() {
+  local d
+  d=$(globe_diff "$2" "$3")
+  if awk -v d="$d" 'BEGIN { exit !(d + 0 < 1.0) }'; then pass "$1 (mean difference $d)"
+  else fail "$1: the globe differs (mean difference $d)"; fi
+}
+requests() { grep -c . "$1" || true; }
+python3 -P tests/gibs_standin.py make "$work/standin.png" >"$out/standin.txt" 2>&1
+python3 -P tests/gibs_standin.py make "$work/standin-small.png" --small >>"$out/standin.txt" 2>&1
+
+paint=
+"$ARIGL" info --functions 2>/dev/null | grep -qE '^ +raster-paint$' && paint=1
+serve_standin "$work/standin.png" "$out/live-requests.txt"
+shot live-standin -- --net-allow "http://127.0.0.1:$port" "$standin" "${fixed[@]}"
+if [ -n "$paint" ]; then
+  hemispheres "today's clouds, from a stand-in for GIBS, take the packaged days' place" "$out/live-standin.png"
+  days=$(sed -n 's/.*&TIME=\([0-9-]*\).*/\1/p' "$out/live-requests.txt" | tr '\n' ' ')
+  if [ "$(wc -w <<<"$days")" = 3 ]; then pass "today's clouds: the day before yesterday, yesterday and today asked for ($days)"
+  else fail "today's clouds: asked for '$days', not three days" "$out/live-requests.txt"; fi
+  check_not "today's clouds: no warning, no shader error" "$out/live-standin.log" "warning" "ERR|" "shader failed"
+  shot live-lowmem CVCGL_LOWMEM_MAPPER=force -- --net-allow "http://127.0.0.1:$port" "$standin" "${fixed[@]}"
+  hemispheres "today's clouds through WebGL2's low-memory mapper" "$out/live-lowmem.png"
+  check_not "today's clouds: ... with no shader error" "$out/live-lowmem.log" "ERR|" "Shader" "shader failed"
+else
+  skip "today's clouds come in: this arigl has no raster-paint (libcvc after 4.0.21)"
+  same "... without raster-paint, with the network: the packaged days" "$out/live-standin.png" "$out/earth-alone.png"
+  n=$(requests "$out/live-requests.txt")
+  if [ "$n" = 0 ]; then pass "... and GIBS is not asked"; else fail "without raster-paint: $n requests" "$out/live-requests.txt"; fi
+fi
+: >"$out/live-requests.txt"
+shot live-off -- --net-allow "http://127.0.0.1:$port" "$standin" "${fixed[@]}" --no-live-clouds
+same "--no-live-clouds: the packaged days" "$out/live-off.png" "$out/earth-alone.png"
+n=$(requests "$out/live-requests.txt")
+if [ "$n" = 0 ]; then pass "--no-live-clouds: GIBS is not asked"; else fail "--no-live-clouds: $n requests" "$out/live-requests.txt"; fi
+: >"$out/live-requests.txt"
+shot live-nonet -- "$standin" "${fixed[@]}"
+same "no network: the packaged days" "$out/live-nonet.png" "$out/earth-alone.png"
+n=$(requests "$out/live-requests.txt")
+if [ "$n" = 0 ]; then pass "no network: GIBS is not asked"; else fail "no network: $n requests" "$out/live-requests.txt"; fi
+if [ -n "$ARI" ]; then
+  "$ARI" snapshot --net-allow "http://127.0.0.1:$port" --width 80 --height 32 --settle 4 "$standin" \
+    "${fixed[@]}" >"$out/live-ari.txt" 2>&1
+  n=$(requests "$out/live-requests.txt")
+  if [ "$n" = 0 ]; then pass "ari (no GL) with the network: GIBS is not asked"
+  else fail "ari: $n requests to GIBS's stand-in" "$out/live-requests.txt"; fi
+fi
+stop_standin
+
+serve_standin "$work/standin.png" "$out/live-fail-requests.txt" --fail
+shot live-fail -- --net-allow "http://127.0.0.1:$port" "$standin" "${fixed[@]}"
+same "a failed fetch: the packaged days" "$out/live-fail.png" "$out/earth-alone.png"
+n=$(requests "$out/live-fail-requests.txt")
+if [ -z "$paint" ]; then :
+elif [ "$n" -ge 1 ]; then pass "... after asking ($n requests)"
+else fail "a failed fetch: GIBS's stand-in was not asked"; fi
+stop_standin
+serve_standin "$work/standin-small.png" "$out/live-small-requests.txt"
+shot live-small -- --net-allow "http://127.0.0.1:$port" "$standin" "${fixed[@]}"
+same "a reply that is not a day's map: the packaged days" "$out/live-small.png" "$out/earth-alone.png"
+stop_standin
+
+# GIBS itself, where this machine reaches it: skipped where it does not, so CI does not fail when
+# GIBS is down or slow, and with EARTH_TEST_GIBS=0 (a machine that must not reach it). Yesterday's
+# map is the check that it answers.
+gibs=$(sed -n 's/^  live\.url: "\(.*\)"$/\1/p' "$comp")
+yesterday=$(date -u -d @$(($(date +%s) - 86400)) +%F 2>/dev/null || date -u -r $(($(date +%s) - 86400)) +%F)
+if [ "${EARTH_TEST_GIBS:-1}" = 0 ]; then
+  skip "today's clouds from NASA GIBS: EARTH_TEST_GIBS=0"
+elif [ -z "$paint" ]; then
+  skip "today's clouds from NASA GIBS: this arigl has no raster-paint"
+elif [ -n "$gibs" ] && curl -fsS --max-time 40 -o "$work/gibs.png" "$gibs&TIME=$yesterday" 2>"$work/gibs.err" &&
+   python3 -P -c 'import sys; from PIL import Image; im = Image.open(sys.argv[1]); sys.exit(0 if im.size == (2048, 1024) else 1)' "$work/gibs.png" 2>>"$work/gibs.err"; then
+  shot live-gibs -- --net-allow https://gibs.earthdata.nasa.gov "$comp" "${fixed[@]}"
+  check_png "today's clouds from NASA GIBS (the last three days' maps)" "$out/live-gibs.png" \
+    --box 0.3,0.1,0.7,0.9 --min-earth 0.22 --min-cloud 0.01
+  d=$(globe_diff "$out/live-gibs.png" "$out/earth-alone.png")
+  if awk -v d="$d" 'BEGIN { exit !(d + 0 >= 1.0) }'; then pass "... in the packaged days' place (mean difference $d)"
+  else fail "today's clouds from GIBS: the globe is the packaged days' (mean difference $d)" "$out/live-gibs.log"; fi
+else
+  skip "today's clouds from NASA GIBS: not reachable from here ($(head -c 160 "$work/gibs.err" | tr '\n' ' '))"
+fi
+
 # --- 3. the app -------------------------------------------------------------------------------
 
 shot app-main -- "$app" "${fixed[@]}"
@@ -194,8 +340,11 @@ fi
 # --- 7. the launcher --------------------------------------------------------------------------
 
 EARTH_ARIGL=$ARIGL EARTH_ARI=${ARI:-} DISPLAY=:0 bin/earth --dry-run -- --spin 60 >"$out/launcher.txt" 2>&1
-check "bin/earth: arigl on a display, the app, its options passed on" "$out/launcher.txt" \
-  "$ARIGL 'run' '$root/apps/earth/main.ari' '--spin' '60'"
+check "bin/earth: arigl on a display, GIBS allowed, the app, its options passed on" "$out/launcher.txt" \
+  "$ARIGL 'run' '--net-allow' 'https://gibs.earthdata.nasa.gov' '$root/apps/earth/main.ari' '--spin' '60'"
+EARTH_ARIGL=$ARIGL DISPLAY=:0 bin/earth --dry-run --offline >"$out/launcher-offline.txt" 2>&1
+check "bin/earth --offline: no network" "$out/launcher-offline.txt" "$ARIGL 'run' '$root/apps/earth/main.ari'"
+check_not "... and no origin allowed" "$out/launcher-offline.txt" "net-allow"
 EARTH_ARIGL=$ARIGL EARTH_ARI=${ARI:-} DISPLAY= WAYLAND_DISPLAY= bin/earth --dry-run >"$out/launcher-term.txt" 2>&1
 check "bin/earth: no display, arigl --terminal" "$out/launcher-term.txt" "'run' '--terminal'"
 EARTH_ARIGL=$ARIGL DISPLAY=:0 bin/earth --dry-run --shell >"$out/launcher-shell.txt" 2>&1

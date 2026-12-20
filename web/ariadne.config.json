@@ -2,7 +2,7 @@
   "title": "Earth",
   "src": "apps/earth/main.ari",
   "src_param": false,
-  "flags": [],
+  "flags": ["--net-allow", "https://gibs.earthdata.nasa.gov"],
   "args": [],
   "preload": [
     "../../components/earth_view.ari",

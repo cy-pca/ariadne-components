@@ -24,9 +24,9 @@ tests/, ci/        the tests and what CI runs them with
 The earth and the moon under the sun, where they are now: NASA's Blue Marble, lit for the date
 and the UTC time (the sub-solar point and the season's tilt from a low-precision solar
 ephemeris), the sun glinting on the oceans, the relief bump-mapped, the cities' lights on the
-night side, two layers of evolving clouds, the glow of the atmosphere round the limb, the sun in
-the sky, and the moon where a lunar ephemeris puts it, in its phase, its shadow falling on the
-earth when it hides the sun. It began as TX.WTF's old WebGL page background (cy-pca/txwtf-spa
+night side, two layers of evolving clouds (today's, from NASA GIBS, where the network reaches
+it), the glow of the atmosphere round the limb, the sun in the sky, and the moon where a lunar
+ephemeris puts it, in its phase, its shadow falling on the earth when it hides the sun. It began as TX.WTF's old WebGL page background (cy-pca/txwtf-spa
 `web/js/backgrounds/earth.js`, three.js), and it runs both ways: as the main screen (the
 full-window main view behind every window) and in a viewer window.
 
@@ -54,12 +54,14 @@ bin/earth                                   # arigl: the globe as the main scree
 bin/earth -- --spin 240 --framing right     # its options after --
 bin/earth --terminal                        # arigl --terminal: the scene in half-blocks or real pixels
 bin/earth --shell                           # libcvc's Ariadne shell, with Earth open in its window
+bin/earth --offline                         # no network: the packaged clouds, not today's
 arigl --shell apps/catalog.json             # the same, by hand: Apps > Earth
 ```
 
 In a browser: `web/stage.sh <prefix>/share/arigl-web OUT` lays arigl-web's page beside the
-documents, with `web/ariadne.config.json` (the app, and the files it fetches beside it); serve OUT
-and open it (`ari.html` for the terminal page).
+documents, with `web/ariadne.config.json` (the app, the files it fetches beside it, and
+`--net-allow https://gibs.earthdata.nasa.gov` for today's clouds); serve OUT and open it
+(`ari.html` for the terminal page).
 
 In the shell, Earth opens in its viewer window. Its application menu's *Show in the main view*
 makes it the shell's main screen, and *Show in a window* (or Escape held for a second) puts it
@@ -92,6 +94,7 @@ Given on the command line (or a `load:`'s `argv:`), and live afterwards under `e
 | `--spin S` | seconds a turn: 86400 is real time; 120 the SPA's spin (the clock then runs 720 times as fast, the sun and the moon with it); 0 holds it | 86400 |
 | `--clouds`, `--no-clouds` | the cloud layers | on |
 | `--weather S` | seconds a day of the clouds' weather takes; 0 holds it | 60 |
+| `--live-clouds`, `--no-live-clouds` | today's clouds from NASA GIBS, where the host's network reaches `https://gibs.earthdata.nasa.gov` (and has `raster-paint`, after libcvc 4.0.21); else the packaged days | on |
 | `--glow`, `--no-glow` | the atmosphere's glow | on |
 | `--moon`, `--no-moon` | the moon | on |
 | `--moon-distance D` | the moon's distance as drawn, earth radii, or `true` (about 60; then it is seldom in view). Its shadow always comes from the real distances | 10 |
@@ -142,6 +145,20 @@ granted by a shell or a host that wants to let it ask).
     from day to day, with fractal noise that forms and breaks the clouds as it goes.
   - The high one is thin cirrus along the parallels.
   - Shaders get no clock, so an animation of the shells' colour carries the weather's time.
+- **Today's clouds** take the low shell's place where the host's network reaches GIBS.
+  - They are a third shell, wearing a raster the document paints (a live texture,
+    `material: { texture: { stream } }`).
+  - A program `on_tick` spawns keeps it, so the tick never waits on the network. Each round it
+    fetches GIBS's maps of MODIS (Aqua) cloud fraction for the day before yesterday, yesterday
+    and today (UTC), with `http-get`. It paints them in that order with `raster-paint`, each over
+    the one before, so every place shows the newest day that saw it: today's swaths so far over
+    yesterday's whole day. It goes round again every three hours.
+  - Terra's MODIS maps on GIBS end on 2026-12-02, so the maps are Aqua's.
+  - `raster-paint` comes after libcvc 4.0.21. A host without it, with no network, with every
+    fetch failing, or without the shaders (`ari`) draws the packaged days as before.
+  - Its shader turns GIBS's colours back into the cover: the colour map is 101 colours in 16
+    runs, decoded texel by texel (`texelFetch`) before any filtering. The gaps between swaths
+    are filled from beside them, and the same noise gives the cover its thick and thin.
 - **The moon** is the LRO colour map, bump-mapped from LOLA's heights. Its near side faces the
   earth, and the same sun lights it, so it shows its phase.
 - **Its shadow** is a shell round the earth.
@@ -155,15 +172,20 @@ granted by a shell or a host that wants to let it ask).
 ### Offline, and fresher clouds
 
 Everything the earth draws ships with it: the textures in this repository and its cvcpkg package,
-and their NASA sources in the `nasa-earth-imagery` package. A native host with no network draws it
-all, the clouds from the last cloud maps packaged. Newer daily maps come by remaking the textures
-from a newer `nasa-earth-imagery` (`tools/make_textures.py`).
+and their NASA sources in the `nasa-earth-imagery` package. Where the host's network reaches NASA
+GIBS (`bin/earth` and the web page allow `https://gibs.earthdata.nasa.gov`, and no other
+origin), today's clouds come over the packaged days once they are in. A native host with no
+network draws the last cloud maps packaged, and one that loses it keeps the maps it has painted
+until it reaches GIBS again; `bin/earth --offline` asks for no network at all.
+
+Newer packaged days come by remaking the textures from a newer `nasa-earth-imagery`
+(`tools/make_textures.py`).
 
 ### Assets
 
 NASA imagery (Blue Marble Next Generation, The Blue Marble 2002 clouds, Black Marble 2016, GEBCO's
-relief as NASA's Earth Observatory draws it, MODIS daily cloud fraction from GIBS, the CGI Moon
-Kit), credited in [`components/earth/NOTICE.md`](components/earth/NOTICE.md) with each source
+relief as NASA's Earth Observatory draws it, MODIS daily cloud fraction from GIBS, today's at run time, the
+CGI Moon Kit), credited in [`components/earth/NOTICE.md`](components/earth/NOTICE.md) with each source
 file's URL and checksum. `tools/make_textures.py` remakes the textures from those files (the `nasa-earth-imagery` cvcpkg
 package's `share/nasa-earth-imagery`), and `tools/render-frames.sh` the terminal frames from the
 scene. The SPA's own textures had no licence
@@ -185,9 +207,19 @@ ARIGL=~/deps/bin/arigl ARI=~/deps/bin/ari tests/run.sh
 
 `tests/run.sh` snapshots the earth in each host (arigl's window, its low-memory mapper, the
 shell's viewer window and main screen, arigl --terminal, ari with FTXUI and tvision) and checks
-every picture for a lit globe under a dark sky (`tests/check_png.py`); `tests/web.sh` does the
-same for the web page in headless Chromium (Playwright's, from cvcpkg). CI
-([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs it on the packaged hosts from
+every picture for a lit globe under a dark sky (`tests/check_png.py`).
+
+It checks today's clouds too:
+- `tests/gibs_decode.py`: the shader reads every colour of GIBS's colour map as its value.
+- A stand-in for GIBS on 127.0.0.1 (`tests/gibs_standin.py`): the live layer takes the packaged
+  days' place, in both mappers, after asking for three days by `TIME`. These checks need an
+  arigl with `raster-paint` and are skipped without one.
+- A failed fetch, a reply that is no map, no network, `--no-live-clouds`, `ari` and an arigl
+  without `raster-paint` all leave the packaged days, and the last four ask GIBS nothing.
+- GIBS itself, when it can be reached; skipped when not, or with `EARTH_TEST_GIBS=0`.
+
+`tests/web.sh` does the same for the web page in headless Chromium (Playwright's, from cvcpkg).
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs it on the packaged hosts from
 cvcpkg.org, under Xvfb, and keeps the pictures as the `screenshots` artifact.
 
 ## License

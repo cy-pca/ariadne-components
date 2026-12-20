@@ -11,7 +11,9 @@
 # globe of NASA's LRO maps, where a low-precision lunar ephemeris puts it, lit by the same sun (so
 # in its phase), and its shadow falls on the earth when it hides the sun. The clouds are two
 # layers: five days of NASA's daily cloud maps (MODIS, from GIBS) cross-fading as the weather
-# turns, with detail that forms and fades, and thin cirrus above them.
+# turns, with detail that forms and fades, and thin cirrus above them. Where the host's network
+# reaches NASA GIBS (bin/earth allows it), today's clouds take the five days' place once they are
+# in: the last three days' maps, the newest over the rest.
 #
 # One document, used four ways:
 #
@@ -35,6 +37,8 @@
 #                  clock then runs 720 times as fast, the sun and the moon keeping up); 0 holds it
 #   --clouds/--no-clouds, --glow/--no-glow, --moon/--no-moon
 #   --weather S    seconds a day of the clouds' weather takes (60; 0 holds it)
+#   --live-clouds/--no-live-clouds   today's clouds from NASA GIBS, where the host's network
+#                  reaches https://gibs.earthdata.nasa.gov (on; without it, the packaged days)
 #   --sun DEG      where the camera is: the angle at the earth from the sun round to it,
 #                  counter-clockwise from above (30: the sun behind the camera, a little to the
 #                  left, and the face almost all day); 90 puts the terminator down the middle, 180
@@ -57,10 +61,13 @@
 # map. The sun stands still (the scene's one light); each tick a program turns and tilts the earth
 # under it for the moment shown, and puts the moon where it is (node matrices: the DSL has no
 # atan). The moon's shadow is a shell round the earth whose matrix points at the moon and whose
-# opacity carries its distance, the only inputs a shader can be given. A host without the
-# document's shaders (gl.scene.shaders) draws the day map, the moon and the sun with plain
-# lighting, and leaves out the clouds, the glow and the shadow. Assets and credits:
-# earth/NOTICE.md.
+# opacity carries its distance, the only inputs a shader can be given. Today's clouds are a shell
+# whose texture is a raster this document paints: a program fetches GIBS's maps of the last three
+# days and paints each over the one before (raster-paint, libcvc after 4.0.21), so the raster
+# holds the newest look at every place. With no network, a failed fetch, an older host or no
+# shaders, nothing changes. A host without the document's shaders (gl.scene.shaders) draws the day map, the
+# moon and the sun with plain lighting, and leaves out the clouds, the glow and the shadow. Assets
+# and credits: earth/NOTICE.md.
 
 meta:
   name: Earth
@@ -76,12 +83,21 @@ requires:
     optional: true
   - name: request.main_window       # in a terminal shell: "Set as the main window's picture"
     optional: true
+  - name: net                       # today's clouds, from NASA GIBS; without it, the packaged days
+    optional: true
+  - name: http-get
+    optional: true
+  - name: "net-allowed?"
+    optional: true
+  - name: raster-paint              # ... painted into a raster (libcvc after 4.0.21)
+    optional: true
 
 args:
   time: {type: float, help: "the moment shown, seconds since 1970 UTC (default: now)"}
   spin: {type: float, default: 86400, help: "seconds a turn: 86400 real time, 120 the SPA's spin, 0 still"}
   clouds: {type: bool, default: true, help: the cloud layers}
   weather: {type: float, default: 60, help: "seconds a day of the clouds' weather takes (0 holds it)"}
+  live-clouds: {type: bool, default: true, help: "today's clouds from NASA GIBS, where the host's network reaches it"}
   glow: {type: bool, default: true, help: the glow round the limb}
   moon: {type: bool, default: true, help: the moon}
   moon-distance: {type: string, default: "10", help: "the moon's distance as drawn, earth radii, or true"}
@@ -92,13 +108,108 @@ args:
 
 state:
   earth.ticks: "0"
-  fx.clouds: "0"                    # the cloud layers' opacity (0 hides them)
+  fx.clouds: "0"                    # the low clouds' opacity, the packaged days (0 hides them)
+  fx.clouds_live: "0"               # today's clouds' (0 until they are in)
+  fx.cirrus: "0"                    # the cirrus'
+  fx.live_on: "0"                   # 1 once today's clouds are in
   fx.glow: "0"                      # the glow's (0 hides it)
   fx.shaders: "0"                   # 1 where the document's shaders run (the shadow, the halo)
   fx.moon_d: "0.5"                  # the moon's real distance, (earth radii - 50) / 20: the shadow's
   fx.applied: ""                    # the settings last applied, as one string
   fx.camera: ""                     # the camera pose last applied
   term.frame: "0"                   # the terminal globe's frame
+  # Today's clouds: MODIS cloud fraction (day) from NASA GIBS's WMS, a day's map for each TIME, in
+  # GIBS's colours, as the nasa-earth-imagery recipe fetches its days. Aqua's: Terra's MODIS maps
+  # end on 2026-12-02.
+  live.url: "https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=MODIS_Aqua_Cloud_Fraction_Day&CRS=EPSG:4326&BBOX=-90,-180,90,180&WIDTH=2048&HEIGHT=1024&FORMAT=image/png"
+  live.state: ""                    # "", asking, in, or failed
+  live.period: "10800"              # seconds between rounds once a map is in (600 after a failure)
+  live.next_at: "0"                 # when the next round is due (seconds since 1970)
+  live.days: ""                     # the days painted, oldest first
+  live.error: ""                    # why the last fetch failed
+  live.gen: "0"                     # the program's generation: an older one stops
+  live.shown: ""                    # which clouds are drawn, for the controls
+  # The program on_tick spawns to keep them (a spawned child has none of the document's
+  # functions). Each round it fetches the maps of the day before yesterday (once: it is done),
+  # yesterday and today (UTC; both still coming in) and paints them in that order into a raster,
+  # each over the one before, so a place shows the newest day that saw it. The raster's stream is
+  # clouds_live's texture. Then it sleeps till the next round; a round that gets no map leaves the
+  # raster as it was. It stops when on_tick has started a newer one (live.gen).
+  live.program: |
+    (begin
+      ; seconds since 1970 to its UTC day, YYYY-MM-DD (Howard Hinnant's civil_from_days)
+      (defun live-day (secs)
+        (set z (+ (int (math.floor (/ secs 86400.0))) 719468))
+        (set era (int (math.floor (/ z 146097.0))))
+        (set doe (- z (* era 146097)))
+        (set yoe (int (math.floor (/ (+ (- doe (int (math.floor (/ doe 1460.0))))
+                                        (- (int (math.floor (/ doe 36524.0))) (int (math.floor (/ doe 146096.0)))))
+                                     365.0))))
+        (set doy (- doe (- (+ (* 365 yoe) (int (math.floor (/ yoe 4.0)))) (int (math.floor (/ yoe 100.0))))))
+        (set mp (int (math.floor (/ (+ (* 5 doy) 2) 153.0))))
+        (set d (+ (- doy (int (math.floor (/ (+ (* 153 mp) 2) 5.0)))) 1))
+        (set m (if (< mp 10) (+ mp 3) (- mp 9)))
+        (set y (+ yoe (* era 400) (if (<= m 2) 1 0)))
+        (string.join (list (str y) (if (< m 10) (string.join (list "0" (str m)) "") (str m))
+                           (if (< d 10) (string.join (list "0" (str d)) "") (str d)))
+                     "-"))
+      ; DAY's map from GIBS, a 2048 x 1024 PNG's bytes, or #f with why in live.error
+      (defun live-map (day)
+        (set r (http-get (string.join (list (state-get "live.url") "&TIME=" day) "")))
+        (set b (get-attr r "body"))
+        (if (and (get-attr r "ok") (= (get-attr r "status") 200) (> (bytes.length b) 24)
+                 (= (bytes.byte-at b 1) 80) (= (bytes.byte-at b 2) 78) (= (bytes.byte-at b 3) 71)
+                 (= (bytes.byte-at b 18) 8) (= (bytes.byte-at b 19) 0)
+                 (= (bytes.byte-at b 22) 4) (= (bytes.byte-at b 23) 0))
+          b
+          (begin
+            (state-set "live.error"
+                       (string.join (list day ": " (if (get-attr r "ok")
+                                                       (string.join (list "HTTP" (str (get-attr r "status"))
+                                                                          (get-attr r "content_type")) " ")
+                                                       (get-attr r "error")))
+                                    ""))
+            #f)))
+      ; one picture a step: a decode takes a frame's time
+      (defun live-paint (r m)
+        (if m (begin (raster-paint r m (list 0 0) (dict "over" #t)) (sleep 0)) #f))
+      (set gen (state-get "live.gen"))
+      (set k0 "")
+      (set m0 #f)
+      (set k1 "")
+      (set m1 #f)
+      (while (= (state-get "live.gen") gen)
+        (set got #t)
+        ; no round while the clouds or today's clouds are off
+        (if (and (= (state-get "earth.clouds") "1") (= (state-get "earth.live_clouds") "1"))
+          (begin
+            (set now (time-now))
+            (set d0 (live-day (- now 172800.0)))
+            (set d1 (live-day (- now 86400.0)))
+            (set d2 (live-day now))
+            ; the day before yesterday is done: kept from the round that fetched it as yesterday
+            (if (= k1 d0) (begin (set k0 k1) (set m0 m1)) #f)
+            (if (= k0 d0) #f (begin (set k0 d0) (set m0 (live-map d0))))
+            (set k1 d1)
+            (set m1 (live-map d1))
+            (set m2 (live-map d2))
+            (set got (or m1 m2))
+            (if (or m0 m1 m2)
+              (begin
+                ; a raster of its own each round, so its frames in state are one round's
+                (raster-close (raster-open (dict "id" "live_clouds" "w" 2048 "h" 1024)))
+                (set r (raster-open (dict "id" "live_clouds" "w" 2048 "h" 1024)))
+                (live-paint r m0)
+                (live-paint r m1)
+                (live-paint r m2)
+                (raster-publish r)
+                (state-set "live.days" (string.join (list (if m0 d0 "-") (if m1 d1 "-") (if m2 d2 "-")) " "))
+                (state-set "live.state" "in"))
+              (if (= (state-get "live.state") "in") #f (state-set "live.state" "failed"))))
+          #f)
+        (set wait (if got (float (state-get "live.period")) 600.0))
+        (state-set "live.next_at" (str (+ (time-now) wait)))
+        (sleep wait)))
 
 functions: |
   (defun rad (d) (* d (/ (math.pi) 180.0)))
@@ -133,7 +244,8 @@ functions: |
   ; The settings as one string: on_tick applies them again only when it changes.
   (defun earth-signature ()
     (string.join (list (state-get "earth.spin") (state-get "earth.clouds") (state-get "earth.glow")
-                       (state-get "earth.moon") (state-get "earth.paused") (state-get "earth.weather"))
+                       (state-get "earth.moon") (state-get "earth.paused") (state-get "earth.weather")
+                       (state-get "earth.live_clouds") (state-get "live.state"))
                  " "))
   (defun earth-camera-signature ()
     (string.join (list (state-get "earth.sun") (state-get "earth.framing")) " "))
@@ -148,10 +260,28 @@ functions: |
         (state-set "animations.weather.speed" (str (/ 60.0 weather)))
         (state-set "animations.weather.playing" "1")))
     (state-set "fx.shaders" (if shaders "1" "0"))
-    (state-set "fx.clouds" (if (and shaders (= (state-get "earth.clouds") "1")) "0.92" "0"))
+    ; the low clouds: today's once they are in, else the packaged days
+    (set clouds (and shaders (= (state-get "earth.clouds") "1")))
+    (set live (and clouds (= (state-get "earth.live_clouds") "1") (= (state-get "live.state") "in")))
+    (state-set "fx.clouds" (if (and clouds (not live)) "0.92" "0"))
+    (state-set "fx.clouds_live" (if live "0.92" "0"))
+    (state-set "fx.live_on" (if live "1" "0"))
+    (state-set "fx.cirrus" (if clouds "0.92" "0"))
+    (state-set "live.shown" (if live "today's, from NASA GIBS" (if clouds "the packaged days" "none")))
     (state-set "fx.glow" (if (and shaders (= (state-get "earth.glow") "1")) "0.99" "0"))
     (state-set "fx.moon" (if (= (state-get "earth.moon") "1") "1" "0"))
     (state-set "fx.applied" (earth-signature)))
+  ; Whether to start the program that keeps today's clouds (live.program): where the scene's
+  ; shaders run, with the clouds and today's clouds on, the host's network reaching GIBS, and
+  ; raster-paint there to paint them; once, and again if a round is five minutes overdue (the
+  ; program stopped).
+  (defun earth-live-due ()
+    (and (= (state-get "fx.shaders") "1") (= (state-get "earth.clouds") "1")
+         (= (state-get "earth.live_clouds") "1")
+         (has? "net") (has? "http-get") (has? "raster-paint") (has? "net-allowed?")
+         (net-allowed? (state-get "live.url"))
+         (or (= (state-get "live.state") "")
+             (> (time-now) (+ (float (state-get "live.next_at")) 300.0)))))
   ; The moment shown moves on by the wall clock's step, times the speed (86400 / spin).
   (defun earth-clock ()
     (set now (time-now))
@@ -219,8 +349,10 @@ functions: |
     (set days (/ (- when (float (state-get "earth.t_start"))) 86400.0))
     (set d1 (rad (* 54.0 days)))
     (set d2 (rad (* 108.0 days)))
-    (state-set "graphics.root.children.earth.children.clouds.matrix"
-               (turn-key (- (* ct (math.cos d1)) (* st (math.sin d1))) (+ (* st (math.cos d1)) (* ct (math.sin d1))) 1.006))
+    (set low (turn-key (- (* ct (math.cos d1)) (* st (math.sin d1))) (+ (* st (math.cos d1)) (* ct (math.sin d1))) 1.006))
+    (state-set "graphics.root.children.earth.children.clouds.matrix" low)
+    ; today's clouds drift as the packaged ones do
+    (state-set "graphics.root.children.earth.children.clouds_live.matrix" low)
     (state-set "graphics.root.children.earth.children.clouds_high.matrix"
                (turn-key (- (* ct (math.cos d2)) (* st (math.sin d2))) (+ (* st (math.cos d2)) (* ct (math.sin d2))) 1.012))
     ; The moon in the world: earth-fixed, turned, then tilted.
@@ -286,6 +418,7 @@ init: |
     (state-set "earth.moon" (if (= (state-get "args.moon") "true") "1" "0"))
     (state-set "earth.moon_distance" (state-get "args.moon-distance"))
     (state-set "earth.weather" (state-get "args.weather"))
+    (state-set "earth.live_clouds" (if (= (state-get "args.live-clouds") "true") "1" "0"))
     (state-set "earth.sun" (state-get "args.sun"))
     (state-set "earth.size" (state-get "args.size"))
     (state-set "earth.framing" (state-get "args.framing"))
@@ -315,6 +448,15 @@ on_tick: |
     (if (and (= (int (state-get "earth.ticks")) 2) (= (state-get "args.view") "main")
              (has? "request.main_view"))
       (app-request-view "main") #f)
+    ; today's clouds: a child keeps them (live.program, above), so the tick never waits on the
+    ; network; once a map is in, they take the packaged days' place
+    (if (and (>= (int (state-get "earth.ticks")) 4) (earth-live-due))
+      (begin
+        (state-set "live.state" (if (= (state-get "live.state") "in") "in" "asking"))
+        (state-set "live.next_at" (str (+ (time-now) 600.0)))
+        (state-set "live.gen" (str (+ (int (state-get "live.gen")) 1)))
+        (spawn (state-get "live.program")))
+      #f)
     ; the terminal's globe: frame k is the hour k UTC (tools/render-frames.sh)
     (if (= (state-get "earth.has_scene") "0")
       (state-set "term.frame" (str (int (math.floor (/ (- shown (* 86400.0 (math.floor (/ shown 86400.0)))) 3600.0)))))
@@ -332,6 +474,11 @@ units:
         bind: earth.paused
       - checkbox: Clouds
         bind: earth.clouds
+      - checkbox: "Today's clouds (NASA GIBS)"
+        bind: earth.live_clouds
+        tooltip: "where the host's network reaches https://gibs.earthdata.nasa.gov; else the packaged days"
+      - text: Clouds shown
+        bind: live.shown
       - slider_float: Seconds a day of weather
         bind: earth.weather
         lo: 0
@@ -639,6 +786,90 @@ scene:
                     float lat = (0.5 - uv.y) * 3.1415927;
                     return vec3(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
                   }
+                  // A GIBS cloud fraction colour turned back into its value, 0..1: GIBS's colour
+                  // map MODIS_Cloud_Fraction is 101 colours in 16 runs, each a colour whose one
+                  // channel counts up through the run's values (tools/make_textures.py checks the
+                  // map is still this one). -1 for no data: transparent, or no colour of the map.
+                  float eGibsValue(vec4 c) {
+                    if (c.a < 0.5) return -1.0;
+                    ivec3 k = ivec3(c.rgb * 255.0 + 0.5);
+                    int r = k.r;
+                    int g = k.g;
+                    int b = k.b;
+                    int v = -1;
+                    if (r == 102 && b == 119 && g <= 5) v = g;                         // 0-5
+                    else if (r == 183 && b == 141 && g >= 15 && g <= 20) v = g - 9;    // 6-11
+                    else if (r == 0 && b == 100 && g <= 6) v = 12 + g;                 // 12-18
+                    else if (r == 0 && b == 170 && g <= 5) v = 19 + g;                 // 19-24
+                    else if (r == 0 && b == 255 && g <= 5) v = 25 + g;                 // 25-30
+                    else if (g == 136 && b == 238 && r <= 6) v = 31 + r;               // 31-37
+                    else if (g == 80 && b == 0 && r <= 5) v = 38 + r;                  // 38-43
+                    else if (g == 136 && b == 0 && r <= 5) v = 44 + r;                 // 44-49
+                    else if (g == 220 && b == 0 && r <= 6) v = 50 + r;                 // 50-56
+                    else if (r == 255 && g == 255 && b <= 5) v = 57 + b;               // 57-62
+                    else if (r == 240 && g == 190 && b >= 64 && b <= 69) v = b - 1;    // 63-68
+                    else if (r == 187 && g == 136 && b <= 6) v = 69 + b;               // 69-75
+                    else if (r == 122 && g == 90 && b >= 3 && b <= 8) v = 73 + b;      // 76-81
+                    else if (r == 110 && g == 0 && b <= 5) v = 82 + b;                 // 82-87
+                    else if (r == 170 && g == 0 && b <= 6) v = 88 + b;                 // 88-94
+                    else if (r == 255 && g == 0 && b <= 5) v = 95 + b;                 // 95-100
+                    return v < 0 ? -1.0 : float(v) / 100.0;
+                  }
+                  float eGibsAt(sampler2D tex, ivec2 p, ivec2 size) {
+                    p.x = (p.x + size.x) % size.x;
+                    p.y = clamp(p.y, 0, size.y - 1);
+                    return eGibsValue(texelFetch(tex, p, 0));
+                  }
+                  // A cubic B-spline's four weights at F, for texels -1, 0, 1 and 2 from it.
+                  vec4 eBspline(float f) {
+                    float f2 = f * f;
+                    float f3 = f2 * f;
+                    return vec4((1.0 - f) * (1.0 - f) * (1.0 - f), 3.0 * f3 - 6.0 * f2 + 4.0,
+                                -3.0 * f3 + 3.0 * f2 + 3.0 * f + 1.0, f3) / 6.0;
+                  }
+                  // Today's cover at UV from GIBS's picture (x), and how much of it is known (y),
+                  // FP being the pixel's footprint in texels. The texels are decoded first and
+                  // then filtered, no data left out (a texture filter would blend the colours, not
+                  // the values): the sixteen round UV by a cubic B-spline where a texel is half a
+                  // pixel or more, so a close view has no steps, else nine spread over the
+                  // footprint. Where some are no data, the known ones nearest along the parallel,
+                  // 9 to 45 texels away, which spans the gaps between a day's swaths; 0.5 where
+                  // nothing near is known.
+                  vec2 eToday(sampler2D tex, vec2 uv, vec2 fp) {
+                    ivec2 sz = textureSize(tex, 0);
+                    vec2 p = uv * vec2(sz) - 0.5;
+                    ivec2 i0 = ivec2(floor(p));
+                    float s = 0.0;
+                    float w = 0.0;
+                    if (max(fp.x, fp.y) < 2.0) {
+                      vec4 wx = eBspline(p.x - floor(p.x));
+                      vec4 wy = eBspline(p.y - floor(p.y));
+                      for (int k = 0; k < 16; k++) {
+                        float wk = wx[k % 4] * wy[k / 4];
+                        float c = eGibsAt(tex, i0 + ivec2(k % 4 - 1, k / 4 - 1), sz);
+                        if (c >= 0.0) { s += wk * c; w += wk; }
+                      }
+                    } else {
+                      vec2 st = clamp(fp / 2.0, vec2(1.5), vec2(8.0));
+                      for (int k = 0; k < 9; k++) {
+                        vec2 o = vec2(float(k % 3 - 1), float(k / 3 - 1)) * st;
+                        float c = eGibsAt(tex, ivec2(floor(p + 0.5 + o)), sz);
+                        if (c >= 0.0) { s += c / 9.0; w += 1.0 / 9.0; }
+                      }
+                    }
+                    if (w > 0.999) return vec2(s / w, 1.0);
+                    float fs = 0.0;
+                    float fw = 0.0;
+                    for (int k = 1; k <= 5; k++) {
+                      float wk = 1.0 / float(k);
+                      float a = eGibsAt(tex, i0 + ivec2(9 * k, 0), sz);
+                      float c = eGibsAt(tex, i0 - ivec2(9 * k, 0), sz);
+                      if (a >= 0.0) { fs += wk * a; fw += wk; }
+                      if (c >= 0.0) { fs += wk * c; fw += wk; }
+                    }
+                    float fill = fw > 0.0 ? fs / fw : 0.5;
+                    return vec2(s + (1.0 - w) * fill, w + (1.0 - w) * min(fw, 1.0));
+                  }
               - at: "//VTK::TCoord::Impl"
                 code: |
                   //VTK::TCoord::Impl
@@ -660,6 +891,46 @@ scene:
                       vec3 eCol = vec3(0.04) + max(eNL, 0.0) * lightColor0;
                       fragOutput0 = vec4(eCol, eAlpha * opacity);
                     }
+        # Today's clouds, in the low clouds' place once they are in: a shell wearing the raster that
+        # live.program paints from NASA GIBS's maps (its stream, a live texture), hidden until the
+        # first is painted. Its shader turns GIBS's colours back into the cover, fills the gaps
+        # between the swaths from beside them, and breaks the edges with the same noise. The cover
+        # is the days', so it holds still as the weather turns; it drifts with the packaged clouds.
+        - node: clouds_live
+          source: { asset: sphere }
+          transform: { scale: 1.006 }
+          casts_shadow: false
+          visible: fx.live_on
+          material:
+            texture: { stream: streams.live_clouds }
+            color: [1, 1, 1]
+            ambient: 0.04
+            diffuse: 1.0
+            opacity: { bind: fx.clouds_live, default: 0 }
+          shader:
+            fragment:
+              - at: "//VTK::Normal::Dec"
+                code: *cloud_noise
+              - at: "//VTK::TCoord::Impl"
+                code: |
+                  //VTK::TCoord::Impl
+                    {
+                      if (!gl_FrontFacing) discard;
+                      vec2 eFp = fwidth(tcoordVCVSOutput) * vec2(textureSize(actortexture, 0));
+                      vec2 eK = eToday(actortexture, tcoordVCVSOutput, eFp);
+                      vec3 eP = eSphere(tcoordVCVSOutput);
+                      // MODIS's cloud fraction is the share of each few kilometres with any cloud,
+                      // so most of a cloudy region is 100%: the noise gives it the thick and thin of
+                      // real cloud, at two scales; thinner where nothing near is known
+                      float eD = eFbm(eP * 13.0 + vec3(0.0, 0.0, 2.0 * eK.x));
+                      float eE = eFbm(eP * 37.0 + vec3(3.1, 0.0, 0.0));
+                      float eV = eK.x * (0.74 + 0.9 * (eD - 0.5) + 1.3 * (eE - 0.5));
+                      float eAlpha = 0.95 * smoothstep(0.45, 0.88, eV) * (0.55 + 0.45 * eK.y);
+                      vec3 eNrm = normalize(normalVCVSOutput);
+                      float eNL = dot(eNrm, -lightDirectionVC0);
+                      vec3 eCol = vec3(0.04) + max(eNL, 0.0) * lightColor0;
+                      fragOutput0 = vec4(eCol, eAlpha * opacity);
+                    }
         - node: clouds_high
           source: { asset: sphere }
           transform: { scale: 1.012 }
@@ -669,7 +940,7 @@ scene:
             color: [1, 0, 1]
             ambient: 0.04
             diffuse: 1.0
-            opacity: { bind: fx.clouds, default: 0 }
+            opacity: { bind: fx.cirrus, default: 0 }
           # Cirrus: thin streaks along the parallels, high above the weather and faster than it,
           # where the cover is high.
           shader:
