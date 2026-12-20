@@ -2,6 +2,8 @@
 """tools/make_textures.py: the earth component's textures, from NASA's images and NOAA's relief.
 
     python3 tools/make_textures.py SRC --etopo ETOPO [OUT]      # OUT: components/earth/textures
+    python3 tools/make_textures.py SRC --only clouds [OUT]      # clouds.jpg alone (no ETOPO: the
+                                                                # cloud days' refresh)
 
 SRC is a directory holding NASA's source images (the nasa-earth-imagery cvcpkg package's
 share/nasa-earth-imagery, or the same files downloaded by hand; components/earth/NOTICE.md lists
@@ -13,8 +15,9 @@ each file, where it comes from and its checksum):
                                               flat colour, which gives the ocean mask
     cloud_combined_2048.jpg                   The Blue Marble (2002) clouds
     BlackMarble_2016_01deg.jpg                Black Marble 2016 city lights
-    MODIS_Terra_Cloud_Fraction_Day_<date>.png  daily cloud fraction (MODIS on Terra, NASA GIBS's
-                                              WMS at 2048 x 1024), five consecutive days; and
+    MODIS_<Terra|Aqua>_Cloud_Fraction_Day_<date>.png  daily cloud fraction (MODIS on Terra or
+                                              Aqua, NASA GIBS's WMS at 2048 x 1024), five
+                                              consecutive days (the newest five, by date); and
     MODIS_Cloud_Fraction.xml                  the GIBS colour map they are drawn with
     lroc_color_poles_2k.tif                   NASA SVS's CGI Moon Kit: the moon's colour (LRO)
     ldem_3_8bit.jpg                           ... and its elevation (LOLA)
@@ -248,9 +251,10 @@ def cloud_days(src, legacy):
     """The five days' cloud fraction maps, W x H in 0..1, oldest first: each GIBS picture's colours
     turned back into their values, its gaps (no data: transparent) filled from the mean of the
     other days there, then from the 2002 map."""
-    files = sorted(glob.glob(os.path.join(src, "MODIS_Terra_Cloud_Fraction_Day_*.png")))[-DAYS:]
+    files = sorted(glob.glob(os.path.join(src, "MODIS_*_Cloud_Fraction_Day_*.png")),
+                   key=lambda f: os.path.basename(f).rsplit("_", 1)[-1])[-DAYS:]
     if len(files) != DAYS:
-        sys.exit(f"make_textures: need {DAYS} MODIS_Terra_Cloud_Fraction_Day_<date>.png in {src}, "
+        sys.exit(f"make_textures: need {DAYS} MODIS_<Terra|Aqua>_Cloud_Fraction_Day_<date>.png in {src}, "
                  f"found {len(files)}")
     pal = gibs_palette(src)
     lut_keys = np.array(sorted(pal), dtype=np.int64)
@@ -296,15 +300,37 @@ def stars(seed=1977):
     return Image.fromarray((np.clip(img, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8))
 
 
+def make_clouds(a):
+    """clouds.jpg: the five days' cover and the 2002 clouds (the module docstring)."""
+    legacy_img = load(a.src, "clouds").convert("L").resize((W, H), Image.LANCZOS)
+    legacy = np.asarray(legacy_img).astype(np.float32) / 255.0
+    days, files = cloud_days(a.src, legacy)
+    clouds = Image.new("RGB", (W, 2 * H))
+    clouds.paste(Image.merge("RGB", (days[0], days[1], days[2])), (0, 0))
+    clouds.paste(Image.merge("RGB", (days[3], days[4], legacy_img)), (0, H))
+    path = os.path.join(a.out, "clouds.jpg")
+    clouds.save(path, quality=a.quality - 11, subsampling=0, optimize=True)
+    print("make_textures: the cloud days:", ", ".join(os.path.basename(f) for f in files))
+    if a.only:
+        print(f"make_textures: {path}: {os.path.getsize(path) // 1024} KiB")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("src", help="the directory holding the NASA source images")
     p.add_argument("out", nargs="?", default="components/earth/textures")
-    p.add_argument("--etopo", required=True,
+    p.add_argument("--etopo",
                    help=f"ETOPO 2022's 60 arc-second surface GeoTIFF, or the directory holding {ETOPO}")
+    p.add_argument("--only", choices=["clouds"],
+                   help="make clouds.jpg alone, from the 2002 clouds, the colour map and the days")
     p.add_argument("--quality", type=int, default=87, help="JPEG quality (default 87)")
     a = p.parse_args()
+    if not a.only and not a.etopo:
+        p.error("--etopo is needed for the atlas (or --only clouds)")
     os.makedirs(a.out, exist_ok=True)
+    if a.only == "clouds":
+        make_clouds(a)
+        return
 
     day, flat = load(a.src, "day"), load(a.src, "flat")
     lights = load(a.src, "lights")
@@ -317,14 +343,7 @@ def main():
     jpeg = {"quality": a.quality, "subsampling": 0, "optimize": True, "progressive": False}
     atlas.save(os.path.join(a.out, "earth_atlas.jpg"), **jpeg)
 
-    legacy_img = load(a.src, "clouds").convert("L").resize((W, H), Image.LANCZOS)
-    legacy = np.asarray(legacy_img).astype(np.float32) / 255.0
-    days, files = cloud_days(a.src, legacy)
-    clouds = Image.new("RGB", (W, 2 * H))
-    clouds.paste(Image.merge("RGB", (days[0], days[1], days[2])), (0, 0))
-    clouds.paste(Image.merge("RGB", (days[3], days[4], legacy_img)), (0, H))
-    clouds.save(os.path.join(a.out, "clouds.jpg"), quality=a.quality - 11, subsampling=0, optimize=True)
-    print("make_textures: the cloud days:", ", ".join(os.path.basename(f) for f in files))
+    make_clouds(a)
 
     moon = Image.new("RGB", (W, H + H // 2))
     moon.paste(load(a.src, "moon").resize((W, H), Image.LANCZOS), (0, 0))

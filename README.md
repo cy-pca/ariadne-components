@@ -201,8 +201,36 @@ days once they are in. A native host with no network draws the last cloud maps p
 that loses it keeps the maps it has painted until it reaches GIBS again; `bin/earth --offline`
 asks for no network at all.
 
-Newer packaged days come by remaking the textures from a newer `nasa-earth-imagery`
-(`tools/make_textures.py`).
+The packaged days are refreshed by `tools/refresh-clouds.py` (below, *Refreshing the packaged
+clouds*), which `.github/workflows/refresh-clouds.yml` runs every week.
+
+### Refreshing the packaged clouds
+
+```sh
+python3 tools/refresh-clouds.py --cvcpkg ~/src/cvcpkg --arigl ~/deps/bin/arigl [--pr]
+```
+
+1. It finds the newest five whole days of MODIS (Aqua) cloud fraction on GIBS: each day's map
+   must have data over 90% of the globe, as a finished day's does. A recipe that still has
+   Terra's days is moved to Aqua's, since Terra's maps end on 2026-12-02.
+2. It downloads those days. The rest of what `clouds.jpg` is made from, the 2002 clouds and
+   GIBS's colour map, comes from the `nasa-earth-imagery` recipe's URLs, or from `--sources DIR`
+   where it holds them; each is checked against the recipe's sha256.
+3. It remakes `components/earth/textures/clouds.jpg` (`tools/make_textures.py --only clouds`,
+   which needs no ETOPO) and the terminal frames (`tools/render-frames.sh`, which needs a
+   display).
+4. It writes the five days and their sha256s into `components/earth/NOTICE.md`.
+5. In the cvcpkg checkout it bumps the `nasa-earth-imagery` recipe: the version is the day of
+   the run, with the new days and sums in `build.sh`.
+6. With `--pr` it commits each change on a branch and opens a pull request in
+   cy-pca/ariadne-components and in cy-pca/cvcpkg. The cvcpkg branch starts from `main` once
+   the recipe is there, else from the recipe's own branch. It never publishes a package:
+   publishing is a separate step for the owner.
+
+The workflow runs it on Mondays (and by hand: *Run workflow*). Opening the pull requests needs
+the `CLOUDS_REFRESH_TOKEN` secret: a fine-grained token with contents and pull-request write on
+both repositories, since a pull request opened with the workflow's own token runs no checks.
+Without the secret the workflow runs the refresh anyway and keeps its outputs as an artifact.
 
 ### Assets
 

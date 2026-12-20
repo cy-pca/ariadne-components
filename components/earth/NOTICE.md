@@ -44,8 +44,8 @@ https://www.ncei.noaa.gov/products/etopo-global-relief-model.
 
 The noaa-etopo-2022 cvcpkg package holds the same file.
 
-The source files, as downloaded on 2026-12-19 and 2026-12-20 (the nasa-earth-imagery cvcpkg
-package holds the same files):
+The source files, as the nasa-earth-imagery cvcpkg package holds them (version 2026.12.20;
+`tools/refresh-clouds.py` brings its cloud days up to date):
 
 | File | Where | Pixels | SHA-256 |
 |---|---|---|---|
