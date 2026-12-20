@@ -78,6 +78,29 @@ SOURCES = {
 ETOPO = "ETOPO_2022_v1_60s_N90W180_surface.tif"
 DAYS = 5  # the daily cloud maps the cloud layer cross-fades
 FLAT_OCEAN = np.array([2, 5, 20])  # the topography-only map's ocean colour
+# GIBS's colour map, MODIS_Cloud_Fraction.xml, as 16 runs: (BASE, CH, FIRST, N) is the values FIRST
+# to FIRST + N - 1 (percent), drawn as the colour BASE with its channel CH (0 red, 1 green, 2 blue)
+# counting up from BASE's. Today's clouds' shader decodes GIBS's pictures by these runs
+# (components/earth_view.ari, eGibsValue); gibs_palette checks the map is still them.
+GIBS_RUNS = [
+    ((102, 0, 119), 1, 0, 6), ((183, 15, 141), 1, 6, 6), ((0, 0, 100), 1, 12, 7),
+    ((0, 0, 170), 1, 19, 6), ((0, 0, 255), 1, 25, 6), ((0, 136, 238), 0, 31, 7),
+    ((0, 80, 0), 0, 38, 6), ((0, 136, 0), 0, 44, 6), ((0, 220, 0), 0, 50, 7),
+    ((255, 255, 0), 2, 57, 6), ((240, 190, 64), 2, 63, 6), ((187, 136, 0), 2, 69, 7),
+    ((122, 90, 3), 2, 76, 6), ((110, 0, 0), 2, 82, 6), ((170, 0, 0), 2, 88, 7),
+    ((255, 0, 0), 2, 95, 6),
+]
+
+
+def gibs_runs_palette():
+    """GIBS_RUNS as a colour map: each colour (0xRRGGBB) its value, 0..1."""
+    pal = {}
+    for base, ch, first, n in GIBS_RUNS:
+        for k in range(n):
+            rgb = list(base)
+            rgb[ch] += k
+            pal[(rgb[0] << 16) | (rgb[1] << 8) | rgb[2]] = (first + k) / 100.0
+    return pal
 
 
 def load(src, key):
@@ -215,6 +238,9 @@ def gibs_palette(src):
             pal[(int(r) << 16) | (int(g) << 8) | int(b)] = float(value) / 100.0
     if len(pal) < 50:
         sys.exit(f"make_textures: {path} is not the cloud fraction colour map")
+    if pal != gibs_runs_palette():
+        sys.exit(f"make_textures: {path} is not the colour map today's clouds' shader decodes "
+                 "(GIBS_RUNS, and eGibsValue in components/earth_view.ari): update both")
     return pal
 
 

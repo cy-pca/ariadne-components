@@ -1,14 +1,15 @@
 @echo off
 rem earth.cmd: run the earth app (apps\earth\main.ari) in a stock Ariadne host, on Windows.
 rem
-rem   earth [--terminal] [--backend ftxui^|tvision] [--shell] [host flags...] [-- earth options...]
+rem   earth [--terminal] [--backend ftxui^|tvision] [--shell] [--offline] [host flags...] [-- earth options...]
 rem
 rem As bin/earth does elsewhere: `arigl run` on the desktop, the globe as the main screen; in the
 rem console, `arigl run --terminal` (the scene drawn behind the widgets) where arigl is
 rem installed, else `ari run` (no GL: the globe pre-rendered for the hour). The console is
 rem picked by --terminal or --backend, or in an SSH session. --shell runs libcvc's Ariadne shell
-rem on apps\catalog.json instead, with the earth open in it. The earth needs no network, so the
-rem host gets none.
+rem on apps\catalog.json instead, with the earth open in it. The host may reach NASA GIBS
+rem (--net-allow https://gibs.earthdata.nasa.gov) and nothing else, for today's clouds; --offline
+rem gives it no network, and the earth draws the packaged days, as when GIBS can't be reached.
 rem
 rem Other options go to the host before the document; options after -- go to the globe
 rem (`earth -- --framing sunrise`; `earth -- --help` lists them). The documents are in
@@ -29,6 +30,7 @@ if not exist "%SHARE%\apps\earth\main.ari" (
 set "TERMINAL="
 set "BACKEND="
 set "WANTSHELL="
+set "OFFLINE="
 set "DRYRUN="
 set "HOSTARGS="
 set "DOCARGS="
@@ -49,6 +51,11 @@ if /i "%~1"=="--terminal" (
 )
 if /i "%~1"=="--shell" (
   set "WANTSHELL=1"
+  shift
+  goto parse
+)
+if /i "%~1"=="--offline" (
+  set "OFFLINE=1"
   shift
   goto parse
 )
@@ -107,6 +114,8 @@ if defined TERMINAL (
 
 set CMDLINE="%HOST%" run%MODE%
 if /i "%BACKEND%"=="tvision" set CMDLINE=%CMDLINE% --backend tvision
+rem today's clouds (components\earth_view.ari): GIBS, and no other origin
+if not defined OFFLINE set CMDLINE=%CMDLINE% --net-allow https://gibs.earthdata.nasa.gov
 set CMDLINE=%CMDLINE%%HOSTARGS%
 if defined WANTSHELL goto shell
 set CMDLINE=%CMDLINE% "%SHARE%\apps\earth\main.ari"%DOCARGS%
@@ -129,11 +138,12 @@ if defined DRYRUN (
 exit /b %ERRORLEVEL%
 
 :usage
-echo usage: %ME% [--terminal] [--backend ftxui^|tvision] [--shell] [host flags...] [-- earth options...]
+echo usage: %ME% [--terminal] [--backend ftxui^|tvision] [--shell] [--offline] [host flags...] [-- earth options...]
 echo.
 echo   --terminal       run in the console even on the desktop
 echo   --backend NAME   the console backend: ftxui (default) or tvision; implies --terminal
 echo   --shell          run the Ariadne shell on the catalog, with the earth open in it
+echo   --offline        no network: the packaged clouds, not today's from NASA GIBS
 echo   --dry-run        print the host command instead of running it
 echo   -h, --help       this help
 echo.

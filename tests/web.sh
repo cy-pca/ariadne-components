@@ -12,7 +12,11 @@
 #  - the globe is drawn as the main screen: a lit globe with ocean and cloud, under a dark sky
 #    (tests/check_png.py), kept as web.png in $EARTH_TEST_OUT;
 #  - zoomed (the page's ?arg= on to the globe: --framing zoom over New Zealand): the ground fills
-#    the view (web-zoom.png).
+#    the view (web-zoom.png);
+#  - today's clouds come in, from a stand-in for GIBS: the staged component's GIBS origin is the
+#    page's own, which serves tests/gibs_standin.py's map (cloud over the north, clear sky over
+#    the south) at GIBS's path for every day, so the check never reaches GIBS itself. Skipped
+#    when the page's arigl has no raster-paint (libcvc after 4.0.21).
 set -uo pipefail
 
 [[ $# -eq 2 ]] || { echo "usage: $0 ARIGL_WEB_SHARE PLAYWRIGHT_PREFIX" >&2; exit 2; }
@@ -25,6 +29,12 @@ export ARIGL
 site=$work/site
 bash "$root/web/stage.sh" "$page" "$site" >"$out/web-stage.txt" 2>&1 || { fail "web: staging the page" "$out/web-stage.txt"; finish; exit 1; }
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+# the stand-in for GIBS, on the page's origin (http.server leaves out the query)
+sed -i "s#https://gibs.earthdata.nasa.gov#http://127.0.0.1:$port#" "$site/components/earth_view.ari"
+mkdir -p "$site/wms/epsg4326/best"
+python3 -P "$root/tests/gibs_standin.py" make "$site/wms/epsg4326/best/wms.cgi" >"$out/web-standin.txt" 2>&1
+paint=
+grep -qa 'raster-paint' "$page/arigl.wasm" && paint=1
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$site" >"$out/web-server.log" 2>&1 &
 server=$!
 trap 'kill "$server" 2>/dev/null; rm -rf "$work"' EXIT
@@ -37,6 +47,26 @@ check "web: it fetched the document set and ran it" "$out/web-console.txt" "/app
 check_not "web: no page error, no failed load" "$out/web-console.txt" "[pageerror]" "failed to load" "Shader" "ERR|"
 check_png "web: the globe as the main screen, in the browser" "$out/web.png" \
   --box 0.3,0.1,0.7,0.9 --min-earth 0.22 --min-cloud 0.005
+# today's clouds, from the stand-in (it answers every request for a day's map)
+if [ -z "$paint" ]; then
+  skip "web: today's clouds: this arigl-web has no raster-paint (libcvc after 4.0.21)"
+  check_not "web: ... and asks GIBS's stand-in nothing" "$out/web-server.log" "GET /wms/"
+else
+  check "web: today's clouds: three days asked of the stand-in" "$out/web-server.log" "GET /wms/epsg4326/best/wms.cgi?" "&TIME="
+  python3 -P - "$out/web.png" >"$work/hemi.txt" 2>&1 <<'EOF'
+import sys, numpy as np
+from PIL import Image
+a = np.asarray(Image.open(sys.argv[1]).convert("RGB")).astype(float)
+h, w, _ = a.shape
+cloud = (a @ np.array([0.299, 0.587, 0.114]) > 90) & (a.max(axis=2) - a.min(axis=2) < 45)
+north = cloud[int(0.15 * h):int(0.33 * h), int(0.40 * w):int(0.60 * w)].mean()
+south = cloud[int(0.50 * h):int(0.85 * h), int(0.40 * w):int(0.60 * w)].mean()
+print(f"cloud over the north {north:.3f}, over the south {south:.3f}")
+sys.exit(0 if north > 0.25 and north > 2.5 * south else 1)
+EOF
+  if [ $? = 0 ]; then pass "web: today's clouds in the packaged days' place ($(tail -1 "$work/hemi.txt"))"
+  else fail "web: today's clouds are not drawn" "$work/hemi.txt"; fi
+fi
 
 # zoomed, the page's own arguments (?arg=) passed on to the globe: low over New Zealand
 zoom="?arg=--time&arg=1797638400&arg=--spin&arg=0&arg=--weather&arg=0&arg=--framing&arg=zoom&arg=--place&arg=-43.5,170.5"
