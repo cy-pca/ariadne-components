@@ -1,0 +1,102 @@
+name: refresh-clouds
+
+# Every Monday: the packaged clouds' five days brought up to the newest whole days of MODIS cloud
+# fraction on NASA GIBS (tools/refresh-clouds.py), as two pull requests: clouds.jpg, the terminal
+# frames and NOTICE.md here, and the nasa-earth-imagery recipe's bump in cy-pca/cvcpkg. Nothing is
+# merged and nothing is published: publishing the package is the owner's call.
+#
+# Opening the pull requests needs the secret CLOUDS_REFRESH_TOKEN: a fine-grained token with
+# contents and pull requests (read and write) on cy-pca/ariadne-components and cy-pca/cvcpkg. The
+# workflow's own token reaches no other repository, and a pull request it opens runs no checks.
+# Without the secret the refresh still runs, and its outputs are kept as the artifact
+# `refresh-clouds` (the textures, the frames, NOTICE.md and the recipe's diff).
+#
+# A pull request that changes the script or this file runs it too, opening nothing; there a GIBS
+# that does not answer is a warning, not a failure.
+#
+# GitHub-hosted, as ci.yml: this repository is public, and a pull request's workflows must never
+# reach the self-hosted runners on catx-03.
+
+on:
+  schedule:
+    - cron: "23 10 * * 1"   # Mondays 10:23 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Refresh, but open no pull request"
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - tools/refresh-clouds.py
+      - tools/make_textures.py
+      - tools/render-frames.sh
+      - .github/workflows/refresh-clouds.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-clouds-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  refresh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ github.event_name != 'pull_request' && secrets.CLOUDS_REFRESH_TOKEN || github.token }}
+      - name: cy-pca/cvcpkg (the nasa-earth-imagery recipe)
+        uses: actions/checkout@v4
+        with:
+          repository: cy-pca/cvcpkg
+          path: build/cvcpkg-src
+          fetch-depth: 0
+          token: ${{ github.event_name != 'pull_request' && secrets.CLOUDS_REFRESH_TOKEN || github.token }}
+      - uses: ./.github/actions/setup-cvcpkg
+      - name: Install ari and arigl (cvcpkg)
+        run: bash ci/install-hosts.sh ~/ac-ci
+      - name: Xvfb and Mesa (the terminal frames are rendered)
+        run: bash ci/test-env.sh ~/ac-ci
+      - name: Pillow and NumPy
+        run: python3 -m pip install --quiet pillow numpy
+      - name: Refresh
+        env:
+          GH_TOKEN: ${{ github.event_name != 'pull_request' && secrets.CLOUDS_REFRESH_TOKEN || '' }}
+          DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry_run == true }}
+        run: |
+          set +e -uo pipefail   # the refresh's exit code is read below, not acted on by bash
+          git config --global user.name "ariadne-components refresh"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          pr=()
+          if [ "$DRY_RUN" = true ]; then
+            echo "a dry run: no pull request"
+          elif [ -z "$GH_TOKEN" ]; then
+            echo "::warning::no CLOUDS_REFRESH_TOKEN secret: the refresh runs, but opens no pull request (see the artifact)"
+          else
+            pr=(--pr)
+          fi
+          python3 tools/refresh-clouds.py --cvcpkg build/cvcpkg-src --arigl ~/ac-ci/deps/bin/arigl \
+            --work "$RUNNER_TEMP/refresh" --summary "$RUNNER_TEMP/summary.md" "${pr[@]}"
+          rc=$?
+          [ -f "$RUNNER_TEMP/summary.md" ] && cat "$RUNNER_TEMP/summary.md" >>"$GITHUB_STEP_SUMMARY"
+          if [ "$rc" = 3 ] && [ "${{ github.event_name }}" = pull_request ]; then
+            echo "::warning::NASA GIBS did not answer: the refresh was not tried end to end"
+            exit 0
+          fi
+          exit "$rc"
+      - name: Keep the outputs
+        if: ${{ !cancelled() }}
+        run: |
+          out=$RUNNER_TEMP/refresh-clouds
+          mkdir -p "$out"
+          cp -R components/earth/frames components/earth/NOTICE.md "$out/" 2>/dev/null || true
+          cp -R "$RUNNER_TEMP/refresh/textures" "$RUNNER_TEMP/refresh/nasa-earth-imagery.diff" "$out/" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: refresh-clouds
+          path: ${{ runner.temp }}/refresh-clouds
+          retention-days: 14

@@ -15,8 +15,9 @@ each file, where it comes from and its checksum):
                                               data, 0-6400 m): the bump map
     cloud_combined_2048.jpg                   The Blue Marble (2002) clouds
     BlackMarble_2016_01deg.jpg                Black Marble 2016 city lights
-    MODIS_Terra_Cloud_Fraction_Day_<date>.png  daily cloud fraction (MODIS on Terra, NASA GIBS's
-                                              WMS at 2048 x 1024), five consecutive days; and
+    MODIS_<Terra|Aqua>_Cloud_Fraction_Day_<date>.png  daily cloud fraction (MODIS on Terra or
+                                              Aqua, NASA GIBS's WMS at 2048 x 1024), five
+                                              consecutive days (the newest five, by date); and
     MODIS_Cloud_Fraction.xml                  the GIBS colour map they are drawn with
     lroc_color_poles_2k.tif                   NASA SVS's CGI Moon Kit: the moon's colour (LRO)
     ldem_3_8bit.jpg                           ... and its elevation (LOLA)
@@ -150,9 +151,10 @@ def cloud_days(src, legacy):
     """The five days' cloud fraction maps, W x H in 0..1, oldest first: each GIBS picture's colours
     turned back into their values, its gaps (no data: transparent) filled from the mean of the
     other days there, then from the 2002 map."""
-    files = sorted(glob.glob(os.path.join(src, "MODIS_Terra_Cloud_Fraction_Day_*.png")))[-DAYS:]
+    files = sorted(glob.glob(os.path.join(src, "MODIS_*_Cloud_Fraction_Day_*.png")),
+                   key=lambda f: os.path.basename(f).rsplit("_", 1)[-1])[-DAYS:]
     if len(files) != DAYS:
-        sys.exit(f"make_textures: need {DAYS} MODIS_Terra_Cloud_Fraction_Day_<date>.png in {src}, "
+        sys.exit(f"make_textures: need {DAYS} MODIS_<Terra|Aqua>_Cloud_Fraction_Day_<date>.png in {src}, "
                  f"found {len(files)}")
     pal = gibs_palette(src)
     lut_keys = np.array(sorted(pal), dtype=np.int64)

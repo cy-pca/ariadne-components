@@ -24,8 +24,8 @@ businesses and the public.
 | `textures/moon_atlas.jpg`: the moon's colour (top two thirds) and height (bottom third) | NASA's CGI Moon Kit: `lroc_color_poles_2k.tif` (LRO LROC WAC colour) and `ldem_3_8bit.jpg` (LOLA elevation) | NASA's Scientific Visualization Studio (Ernie Wright), using Lunar Reconnaissance Orbiter data (LROC, LOLA) |
 | `frames/earth_*.jpg` | rendered from the scene above by `tools/render-frames.sh` | the textures' credits above |
 
-The source files, as downloaded on 2026-12-19 and 2026-12-20 (the nasa-earth-imagery cvcpkg
-package holds the same files):
+The source files, as the nasa-earth-imagery cvcpkg package holds them (version 2026.12.20;
+`tools/refresh-clouds.py` brings its cloud days up to date):
 
 | File | Where | Pixels | SHA-256 |
 |---|---|---|---|
