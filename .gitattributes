@@ -5,3 +5,4 @@ bin/earth text eol=lf
 *.ply binary
 *.jpg binary
 *.png binary
+*.cmd text eol=crlf
