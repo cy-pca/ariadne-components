@@ -1,0 +1,51 @@
+schema_version: 1
+recipe:
+  name: ariadne-components
+  upstream_version: "0.1.0"
+  cvc_revision: 1
+  maintainer: "cvcpkg group"
+  maintainer_email: "info@cvcpkg.org"
+  maintainer_url: "https://cvcpkg.org"
+  homepage: https://github.com/cy-pca/ariadne-components
+  license: MIT
+  tags: [ariadne, components, apps, earth, globe]
+  description: >-
+    A library of Ariadne components and apps, as .ari documents for libcvc's stock hosts. Its
+    first is the earth: a turning globe under a sun (NASA's Blue Marble, sun glint on the oceans,
+    city lights on the night side, clouds, the glow of the atmosphere, stars), as an app's main
+    screen or in a viewer window, in arigl, the browser, the Ariadne shell and a terminal.
+    `earth` runs it; other documents load cvc://components/ariadne-components/earth_view.ari.
+
+# Documents, assets and a shell script, nothing compiled, so one build serves every platform. They
+# install under share/ariadne-components/ (apps/, components/ and the shell's catalog), and each
+# component again under share/libcvc/ariadne/components/ariadne-components/, its asset paths
+# pointed back at share/ariadne-components/, which is how a host addresses it as
+# cvc://components/ariadne-components/<name>.ari.
+source:
+  # This repository: recipes/ariadne-components/../.. is its root.
+  type: vendored
+  path: ../..
+
+patches: []
+
+depends:
+  build: []
+  runtime:
+    - name: arigl  # the globe's scene, in a window or with --terminal
+      version: ">=4.0.21"
+    - name: ari    # a terminal without arigl: the pre-rendered globe
+      version: ">=4.0.21"
+  host_tools: []
+
+build:
+  build_type_independent: true
+  matrix:
+    - platform: any
+      script: build.sh
+
+package:
+  files:
+    - bin/earth
+    - share/ariadne-components/
+    - share/libcvc/ariadne/components/ariadne-components/
+    - share/doc/ariadne-components/

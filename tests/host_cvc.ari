@@ -1,0 +1,17 @@
+# tests/host_cvc.ari: a host that names the earth only by its cvc:// URL, as another project's
+# document does once ariadne-components is installed (ci/check-packages.sh runs it): the earth as
+# its main screen, to the right, behind the host's own window.
+meta: { name: Host, min_libcvc: "4.0.21" }
+requires:
+  - { name: gl.scene, optional: true }
+front: host.front
+root:
+  - load: cvc://components/ariadne-components/earth_view.ari
+    as: earth
+    view: main
+    argv: [--start, "0", --spin, "0", --framing, right]
+windows:
+  - window: Installed
+    pos: [40, 60]
+    children:
+      - text: "A host's own window, over the earth (cvc://components/ariadne-components/earth_view.ari)."

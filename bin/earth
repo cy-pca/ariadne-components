@@ -1,0 +1,155 @@
+#!/bin/sh
+# earth: run the earth app (apps/earth/main.ari) in a stock Ariadne host.
+#
+#   earth [--terminal] [--backend ftxui|tvision] [--shell] [host flags...] [-- earth options...]
+#
+# On a desktop it runs `arigl run`, the globe as the main screen; in a terminal, `arigl run
+# --terminal` (the scene drawn behind the widgets, in half-blocks or a kitty/Sixel terminal's
+# pixels) where arigl is installed, else `ari run` (no GL: the globe pre-rendered, turning frame by
+# frame). The terminal is picked by --terminal or --backend, or when there is no display: no
+# DISPLAY or WAYLAND_DISPLAY on Linux and the BSDs, or an SSH session without X forwarding.
+# --shell runs libcvc's Ariadne shell on apps/catalog.json instead, with the earth open in it.
+#
+# Other options go to the host before the document (--fps 30, --no-mouse, --graphics color...).
+# Options after -- go to the globe (`earth -- --spin 240 --framing right`; `earth -- --help` lists
+# them). The earth needs no network, so the host gets none.
+#
+# The documents are in <prefix>/share/ariadne-components, where <prefix> is this script's
+# directory's parent, so the same script works from an install and from a checkout (whose
+# documents are at its root). ari and arigl are taken from <prefix>/bin, else from PATH;
+# EARTH_ARI and EARTH_ARIGL name others (a libcvc build).
+set -eu
+
+me=earth
+
+usage() {
+  cat <<EOF
+usage: $me [--terminal] [--backend ftxui|tvision] [--shell] [host flags...] [-- earth options...]
+
+  --terminal       run in the terminal even where there is a display
+  --backend NAME   the terminal backend: ftxui (default) or tvision; implies --terminal
+  --shell          run the Ariadne shell on the catalog, with the earth open in it
+  --dry-run        print the host command instead of running it
+  -h, --help       this help
+
+Other options go to the host (ari or arigl) before the document. Options after
+-- go to the globe; \`$me -- --help\` lists them.
+EOF
+}
+
+die() {
+  printf '%s: %s\n' "$me" "$*" >&2
+  exit 2
+}
+
+# This script's real directory, through any symlinks (a cvcpkg shim, ~/bin/earth).
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case $link in
+    /*) self=$link ;;
+    *) self=$(dirname "$self")/$link ;;
+  esac
+done
+bindir=$(cd "$(dirname "$self")" && pwd -P)
+prefix=$(dirname "$bindir")
+share=$prefix/share/ariadne-components
+[ -f "$share/apps/earth/main.ari" ] || share=$prefix # a checkout: the documents at its root
+[ -f "$share/apps/earth/main.ari" ] || die "the earth's documents are not in $prefix/share/ariadne-components"
+
+terminal=
+backend=
+shell=
+dry_run=
+host_args=
+doc_args=
+
+# Append a word to a list kept as a quoted string, for `eval set --` later.
+quote() {
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+host_args_add() { host_args="$host_args $(quote "$1")"; }
+doc_args_add() { doc_args="$doc_args $(quote "$1")"; }
+
+while [ $# -gt 0 ]; do
+  case $1 in
+    --terminal) terminal=1; shift ;;
+    --backend) [ $# -ge 2 ] || die "--backend needs ftxui or tvision"; backend=$2; shift 2 ;;
+    --backend=*) backend=${1#*=}; shift ;;
+    --shell) shell=1; shift ;;
+    --dry-run) dry_run=1; shift ;;
+    -h | --help) usage; exit 0 ;;
+    --) shift; for a in "$@"; do doc_args_add "$a"; done; break ;;
+    *) host_args_add "$1"; shift ;;
+  esac
+done
+
+case $backend in
+  '') ;;
+  ftxui | tvision) terminal=1 ;;
+  *) die "--backend is ftxui or tvision, not '$backend'" ;;
+esac
+
+# A display to open a window on? Without one, the terminal.
+if [ -z "$terminal" ]; then
+  if [ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" ] && [ -z "${DISPLAY:-}" ]; then
+    terminal=1 # an SSH session without X forwarding
+  else
+    case $(uname -s 2>/dev/null || echo unknown) in
+      Darwin | CYGWIN* | MINGW* | MSYS*) ;;
+      *) [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || terminal=1 ;;
+    esac
+  fi
+fi
+
+# A host: $EARTH_ARI / $EARTH_ARIGL, else <prefix>/bin, else PATH.
+find_host() { # name override
+  if [ -n "$2" ]; then
+    [ -x "$2" ] || die "$1 is not at $2"
+    printf '%s\n' "$2"
+  elif [ -x "$prefix/bin/$1" ]; then
+    printf '%s\n' "$prefix/bin/$1"
+  else
+    command -v "$1" 2>/dev/null || true
+  fi
+}
+ari=$(find_host ari "${EARTH_ARI:-}")
+arigl=$(find_host arigl "${EARTH_ARIGL:-}")
+[ -n "$ari$arigl" ] ||
+  die "neither ari nor arigl is installed: looked in $prefix/bin and on PATH (cvcpkg install arigl)"
+
+# The globe is a scene, so arigl draws it wherever it can: in a window, or with --terminal. Only
+# without arigl does a terminal get ari's pre-rendered globe.
+mode=
+if [ -n "$terminal" ]; then
+  if [ -n "$arigl" ]; then host=$arigl; mode=--terminal; else host=$ari; fi
+else
+  host=$arigl
+  if [ -z "$host" ]; then
+    printf '%s: arigl is not installed; running in the terminal with ari\n' "$me" >&2
+    host=$ari
+  fi
+fi
+
+set -- run
+[ -n "$mode" ] && set -- "$@" "$mode"
+[ "$backend" = tvision ] && set -- "$@" --backend tvision
+eval "set -- \"\$@\" $host_args"
+if [ -n "$shell" ]; then
+  # libcvc's shell, beside the host; it opens the catalog's earth (components/earth_view.ari)
+  shell_doc=$(dirname "$host")/../share/libcvc/ariadne/components/shell.ari
+  [ -f "$shell_doc" ] || shell_doc=cvc://components/shell.ari
+  set -- "$@" "$shell_doc" --catalog "$share/apps/catalog.json" --open earth
+  [ -n "$doc_args" ] && printf '%s: the shell opens the earth with its defaults; ignoring the options after --\n' "$me" >&2
+else
+  set -- "$@" "$share/apps/earth/main.ari"
+  eval "set -- \"\$@\" $doc_args"
+fi
+
+if [ -n "$dry_run" ]; then
+  printf '%s' "$host"
+  for a in "$@"; do printf ' %s' "$(quote "$a")"; done
+  printf '\n'
+  exit 0
+fi
+exec "$host" "$@"
