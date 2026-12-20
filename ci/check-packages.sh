@@ -26,7 +26,7 @@ export EARTH_TEST_OUT=${EARTH_TEST_OUT:-$(mktemp -d)}
 
 # 1. the files
 missing=
-for f in bin/earth share/ariadne-components/apps/earth/main.ari share/ariadne-components/apps/catalog.json \
+for f in bin/earth bin/earth.cmd share/ariadne-components/apps/earth/main.ari share/ariadne-components/apps/catalog.json \
          share/ariadne-components/components/earth_view.ari share/ariadne-components/components/earth/sphere.ply \
          share/ariadne-components/components/earth/NOTICE.md \
          share/ariadne-components/components/earth/textures/earth_atlas.jpg \

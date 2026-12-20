@@ -1,7 +1,7 @@
 # The earth component's assets: where they come from
 
 `components/earth_view.ari` draws these files. `tools/make_textures.py` makes the textures from
-NASA's images, and they are NASA's work, with GEBCO's in the bump map. The sphere mesh, the
+NASA's images and NOAA's relief, and they are NASA's and NOAA's work. The sphere mesh, the
 starfield and the terminal frames are this repository's and fall under its MIT licence
 (`LICENSE`).
 
@@ -14,15 +14,35 @@ businesses and the public.
 
 | File | Made from | Credit |
 |---|---|---|
-| `textures/earth_atlas.jpg`, top two thirds: the day map | Blue Marble Next Generation, December 2004, with topography and bathymetry: `world.topo.bathy.200412.3x5400x2700.jpg` | NASA Earth Observatory (Reto Stöckli, NASA Goddard Space Flight Center) |
-| `textures/earth_atlas.jpg`, bottom third, red: the ocean mask | the same image, plus Blue Marble Next Generation, December 2004, with topography only: `world.topo.200412.3x5400x2700.jpg`. The topography-only map's ocean is one flat colour; the mask is where that colour is, or where the two images differ | NASA Earth Observatory (Reto Stöckli) |
-| `textures/earth_atlas.jpg`, bottom third, green: the city lights | Black Marble 2016, colour, 0.1 degree: `BlackMarble_2016_01deg.jpg` | NASA Earth Observatory images by Joshua Stevens, using Suomi NPP VIIRS data from Miguel Román, NASA Goddard Space Flight Center |
-| `textures/earth_atlas.jpg`, bottom third, blue: the land's height (the bump map) | Blue Marble Next Generation topography, 5400 × 2700 (land elevation scaled 0–6400 m): `gebco_08_rev_elev_5400x2700.jpg` | Imagery by Jesse Allen, NASA's Earth Observatory, using data from the General Bathymetric Chart of the Oceans (GEBCO), produced by the British Oceanographic Data Centre. GEBCO puts its grid in the public domain and asks users to acknowledge the source |
+| `textures/earth_atlas.jpg`, top half: the day map | Blue Marble Next Generation, December 2004, with topography and bathymetry: `world.topo.bathy.200412.3x5400x2700.jpg` | NASA Earth Observatory (Reto Stöckli, NASA Goddard Space Flight Center) |
+| `textures/earth_atlas.jpg`, bottom half, red: the ocean mask | the same image, plus Blue Marble Next Generation, December 2004, with topography only: `world.topo.200412.3x5400x2700.jpg`. The topography-only map's ocean is one flat colour; the mask is where that colour is, or where the two images differ | NASA Earth Observatory (Reto Stöckli) |
+| `textures/earth_atlas.jpg`, bottom half, green: the city lights | Black Marble 2016, colour, 0.1 degree: `BlackMarble_2016_01deg.jpg` | NASA Earth Observatory images by Joshua Stevens, using Suomi NPP VIIRS data from Miguel Román, NASA Goddard Space Flight Center |
+| `textures/earth_atlas.jpg`, bottom half, blue: the elevation (the land's relief and the sea's depth) | ETOPO 2022, 60 arc-seconds, surface: `ETOPO_2022_v1_60s_N90W180_surface.tif` (below) | NOAA National Centers for Environmental Information |
 | `textures/clouds.jpg`: the top half, and the bottom half's red and green (five days' cloud fraction) | MODIS on Terra, daily cloud fraction (day), 2026-11-26 to 2026-11-30, from NASA's Global Imagery Browse Services (GIBS) WMS at 2048 × 1024: `MODIS_Terra_Cloud_Fraction_Day_<date>.png`. GIBS draws them with its colour map `MODIS_Cloud_Fraction.xml`, which turns their colours back into values | Imagery from NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science Data and Information System (ESDIS); MODIS Atmosphere, NASA Goddard Space Flight Center |
 | today's clouds (not a file here: fetched at run time where the host's network reaches GIBS, and kept only in memory) | MODIS on Aqua, daily cloud fraction (day), the day before yesterday, yesterday and today (UTC), from GIBS's WMS at 2048 × 1024 (`components/earth_view.ari`'s `live.url`), drawn with the same colour map. Terra's MODIS maps on GIBS end on 2026-12-02 | Imagery from NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science Data and Information System (ESDIS); MODIS Atmosphere, NASA Goddard Space Flight Center |
 | `textures/clouds.jpg`, bottom half, blue: the clouds' texture | The Blue Marble (2002), clouds: `cloud_combined_2048.jpg` | NASA Goddard Space Flight Center; image by Reto Stöckli, enhancements by Robert Simmon |
 | `textures/moon_atlas.jpg`: the moon's colour (top two thirds) and height (bottom third) | NASA's CGI Moon Kit: `lroc_color_poles_2k.tif` (LRO LROC WAC colour) and `ldem_3_8bit.jpg` (LOLA elevation) | NASA's Scientific Visualization Studio (Ernie Wright), using Lunar Reconnaissance Orbiter data (LROC, LOLA) |
 | `frames/earth_*.jpg` | rendered from the scene above by `tools/render-frames.sh` | the textures' credits above |
+
+## NOAA's relief: ETOPO 2022
+
+ETOPO 2022 was produced by the NOAA National Centers for Environmental Information and is not
+subject to copyright protection within the United States. NOAA asks that it be cited:
+
+> NOAA National Centers for Environmental Information. 2022: ETOPO 2022 15 Arc-Second Global
+> Relief Model. NOAA National Centers for Environmental Information.
+> https://doi.org/10.25921/fd45-gt74 . Accessed 2026-12-20.
+
+NOAA's terms, from its metadata: NOAA and NCEI make no warranty, expressed or implied, regarding
+the data, and cannot assume liability for any damages caused by errors or omissions in it. It is
+not to be used for navigation. NOAA does not endorse this project. Landing page:
+https://www.ncei.noaa.gov/products/etopo-global-relief-model.
+
+| File | Where | Cells | Bytes | SHA-256 |
+|---|---|---|---|---|
+| `ETOPO_2022_v1_60s_N90W180_surface.tif` | `https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/60s/60s_surface_elev_gtif/` | 21600 x 10800 | 465,969,062 | `9d27d4b8ea8e76977e2988bca667d7c8fa68b927355feffcddd6b4875a7fd08e` |
+
+The noaa-etopo-2022 cvcpkg package holds the same file.
 
 The source files, as the nasa-earth-imagery cvcpkg package holds them (version 2026.12.20;
 `tools/refresh-clouds.py` brings its cloud days up to date):
@@ -31,7 +51,6 @@ The source files, as the nasa-earth-imagery cvcpkg package holds them (version 2
 |---|---|---|---|
 | `world.topo.bathy.200412.3x5400x2700.jpg` | `https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/december/` | 5400 x 2700 | `a9f0088972dee0254610af851c4d6838ca3f2cf79176987e0a5713e2c15ec042` |
 | `world.topo.200412.3x5400x2700.jpg` | `.../esd/eo/images/bmng/bmng-topography/december/` | 5400 x 2700 | `cbdcb991150b9609652e42bd6a0ceb85c0d738491f1f6c88be825da9c534ba59` |
-| `gebco_08_rev_elev_5400x2700.jpg` | `.../esd/eo/images/bmng/topography/` | 5400 x 2700 | `97828a87bcb6549a527232455e478c5f9e4556f761b37d620a46446da17593ab` |
 | `cloud_combined_2048.jpg` | `.../esd/eo/content-feature/bluemarble/images/` | 2048 x 1024 | `daddaad84d7a33bbbc86cdda3f591099f57cee8607b7bcf3b67eb7e4f7a1c793` |
 | `BlackMarble_2016_01deg.jpg` | `.../esd/eo/images/imagerecords/144000/144898/` | 3600 x 1800 | `d87de751a264e4f8ff69c68de5dab9606daee87a6f15ae743c93200743bd7ec1` |
 | `lroc_color_poles_2k.tif` | `https://assets.science.nasa.gov/content/dam/science/cds/svs/a000000/a004700/a004720/` | 2048 x 1024 | `13b797422e8c4b8607ff2b2623ac3a046a6da0132d567c2d272d92fad7052c4a` |
@@ -54,7 +73,6 @@ The source pages:
 - The CGI Moon Kit: https://svs.gsfc.nasa.gov/4720.
 - GIBS: https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api.
   NASA Earth Observations (NEO) served these daily maps until it closed in September 2026.
-- GEBCO's terms: https://www.gebco.net/data-products/gridded-bathymetry/terms-of-use.
 
 ## Ours
 

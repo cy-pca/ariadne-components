@@ -12,13 +12,13 @@ CVCPKG is a checkout of cy-pca/cvcpkg (its remote `origin`). The steps:
     moved to Aqua's (its file names, its WMS layer and its credits). A day is whole when its map has data over 90% of the globe, as a finished day's
     has (about 96%; the day still coming in has less). The five are the newest run of five whole
     days in a row, within 20 days. If they are the days the recipe has already, it stops there.
- 2. The sources. The recipe's other files (the NASA images and GIBS's colour map) are taken from
-    --sources DIR where it has them, else from the recipe's URLs, and each is checked against
-    the recipe's sha256. All of them go in WORK/src.
- 3. The textures. tools/make_textures.py on WORK/src (it checks the colour map is still the one
-    today's clouds' shader decodes); of what it writes only clouds.jpg is copied here, as only it
-    changes. tools/render-frames.sh then remakes the terminal frames from the scene with ARIGL
-    (default: arigl on PATH; it needs a display or EGL).
+ 2. The sources. What clouds.jpg is made from besides the days, the 2002 clouds and GIBS's
+    colour map, is taken from --sources DIR where it has it, else from the recipe's URLs, each
+    checked against the recipe's sha256. The rest of the recipe's files are left alone.
+ 3. The textures. `tools/make_textures.py --only clouds` on WORK/src remakes clouds.jpg (it checks
+    the colour map is still the one today's clouds' shader decodes; no ETOPO needed).
+    tools/render-frames.sh then remakes the terminal frames from the scene with ARIGL (default:
+    arigl on PATH; it needs a display or EGL).
  4. components/earth/NOTICE.md: the five days, their sums, and the package's new version.
  5. The recipe, in a worktree of CVCPKG at WORK/cvcpkg on a new branch: its version becomes the
     run's day (YYYY.MM.DD; a second refresh that day bumps cvc_revision instead), with the five
@@ -199,11 +199,15 @@ def newest_days(wms, today, gibs_dir):
     raise Failed(f"no {DAYS} whole days in a row in the last {LOOK_BACK}")
 
 
+CLOUD_SOURCES = ("cloud_combined_2048.jpg", "MODIS_Cloud_Fraction.xml")  # clouds.jpg's, but the days
+
+
 def gather_sources(files, sources, src_dir):
-    """Every file the recipe has but the cloud days, into SRC_DIR, each checked by its sha256."""
+    """The recipe's files clouds.jpg is made from, but the days, into SRC_DIR, each checked by its
+    sha256."""
     os.makedirs(src_dir, exist_ok=True)
     for name, want, url in files:
-        if DAY_RE.fullmatch(name):
+        if name not in CLOUD_SOURCES:
             continue
         dst = os.path.join(src_dir, name)
         have = os.path.join(sources, name) if sources else None
@@ -333,7 +337,7 @@ def refresh(a, today, lines):
 
     # 3. the textures and the frames
     tex = os.path.join(work, "textures")
-    run([sys.executable, os.path.join(ROOT, "tools", "make_textures.py"), src, tex])
+    run([sys.executable, os.path.join(ROOT, "tools", "make_textures.py"), src, tex, "--only", "clouds"])
     shutil.copyfile(os.path.join(tex, "clouds.jpg"), os.path.join(ROOT, "components", "earth", "textures", "clouds.jpg"))
     run(["bash", os.path.join(ROOT, "tools", "render-frames.sh"), a.arigl])
 

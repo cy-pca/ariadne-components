@@ -11,6 +11,8 @@
 #  - the page fetches the document set and runs apps/earth/main.ari, with no page error;
 #  - the globe is drawn as the main screen: a lit globe with ocean and cloud, under a dark sky
 #    (tests/check_png.py), kept as web.png in $EARTH_TEST_OUT;
+#  - zoomed (the page's ?arg= on to the globe: --framing zoom over New Zealand): the ground fills
+#    the view (web-zoom.png);
 #  - today's clouds come in, from a stand-in for GIBS: the staged component's GIBS origin is the
 #    page's own, which serves tests/gibs_standin.py's map (cloud over the north, clear sky over
 #    the south) at GIBS's path for every day, so the check never reaches GIBS itself. Skipped
@@ -45,14 +47,13 @@ check "web: it fetched the document set and ran it" "$out/web-console.txt" "/app
 check_not "web: no page error, no failed load" "$out/web-console.txt" "[pageerror]" "failed to load" "Shader" "ERR|"
 check_png "web: the globe as the main screen, in the browser" "$out/web.png" \
   --box 0.3,0.1,0.7,0.9 --min-earth 0.22 --min-cloud 0.005
+# today's clouds, from the stand-in (it answers every request for a day's map)
 if [ -z "$paint" ]; then
   skip "web: today's clouds: this arigl-web has no raster-paint (libcvc after 4.0.21)"
   check_not "web: ... and asks GIBS's stand-in nothing" "$out/web-server.log" "GET /wms/"
-  finish
-  exit
-fi
-check "web: today's clouds: three days asked of the stand-in" "$out/web-server.log" "GET /wms/epsg4326/best/wms.cgi?" "&TIME="
-python3 -P - "$out/web.png" >"$work/hemi.txt" 2>&1 <<'EOF'
+else
+  check "web: today's clouds: three days asked of the stand-in" "$out/web-server.log" "GET /wms/epsg4326/best/wms.cgi?" "&TIME="
+  python3 -P - "$out/web.png" >"$work/hemi.txt" 2>&1 <<'EOF'
 import sys, numpy as np
 from PIL import Image
 a = np.asarray(Image.open(sys.argv[1]).convert("RGB")).astype(float)
@@ -63,7 +64,17 @@ south = cloud[int(0.50 * h):int(0.85 * h), int(0.40 * w):int(0.60 * w)].mean()
 print(f"cloud over the north {north:.3f}, over the south {south:.3f}")
 sys.exit(0 if north > 0.25 and north > 2.5 * south else 1)
 EOF
-if [ $? = 0 ]; then pass "web: today's clouds in the packaged days' place ($(tail -1 "$work/hemi.txt"))"
-else fail "web: today's clouds are not drawn" "$work/hemi.txt"; fi
+  if [ $? = 0 ]; then pass "web: today's clouds in the packaged days' place ($(tail -1 "$work/hemi.txt"))"
+  else fail "web: today's clouds are not drawn" "$work/hemi.txt"; fi
+fi
+
+# zoomed, the page's own arguments (?arg=) passed on to the globe: low over New Zealand
+zoom="?arg=--time&arg=1797638400&arg=--spin&arg=0&arg=--weather&arg=0&arg=--framing&arg=zoom&arg=--place&arg=-43.5,170.5"
+"$pw/bin/node" "$root/tests/web_shot.js" "$pw" "http://127.0.0.1:$port/$zoom" "$out/web-zoom.png" 45 800x500 \
+  >"$out/web-zoom-console.txt" 2>"$out/web-zoom-shot.err"
+if [ -s "$out/web-zoom.png" ]; then pass "web: the zoomed page ran"; else fail "web: no zoomed picture" "$out/web-zoom-shot.err"; fi
+check_not "web: ... no page error, no failed load" "$out/web-zoom-console.txt" "[pageerror]" "failed to load" "Shader" "ERR|"
+check_png "web: the zoom framing in the browser" "$out/web-zoom.png" \
+  --box 0,0.1,1,1 --min-earth 0.6 --min-blue 0.2 --max-corner -1
 
 finish

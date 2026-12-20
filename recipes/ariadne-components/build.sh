@@ -40,6 +40,7 @@ for d in "${SRC}"/components/*/frames; do
 done
 
 install -m 0755 "${SRC}/bin/earth" "${CVC_INSTALL_DIR}/bin/earth"
+install -m 0644 "${SRC}/bin/earth.cmd" "${CVC_INSTALL_DIR}/bin/earth.cmd"
 install -m 0644 "${SRC}/LICENSE" "${SRC}/README.md" "${DOC}/"
 install -m 0644 "${SRC}/components/earth/NOTICE.md" "${DOC}/NOTICE-earth.md"
 echo "cvcpkg: installed ariadne-components -> ${SHARE}, ${CVC}, ${CVC_INSTALL_DIR}/bin/earth"
