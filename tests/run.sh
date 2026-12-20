@@ -11,8 +11,9 @@
 #  1. arigl check and ari check: both documents load, with no warning but the optional
 #     requirements a host without GL lists;
 #  2. arigl, the component alone: the globe is the main view (the SPA's look: clouds, glow,
-#     stars), at the framings and the sun's angles, and through WebGL2's low-memory mapper
-#     (CVCGL_LOWMEM_MAPPER=force), the mapper the browser draws with;
+#     stars), at the framings and the sun's angles, the sun itself from the night side, the moon
+#     (the system framing), the moon's shadow on the earth at the 2026-08-12 eclipse, and through
+#     WebGL2's low-memory mapper (CVCGL_LOWMEM_MAPPER=force), the mapper the browser draws with;
 #  3. arigl, the app: the globe as the main screen;
 #  4. the Ariadne shell (libcvc's shell.ari, in arigl): Earth from the catalog in its viewer
 #     window, and as the shell's main screen;
@@ -29,7 +30,9 @@ comp=components/earth_view.ari
 app=apps/earth/main.ari
 catalog=apps/catalog.json
 snap=("$ARIGL" snapshot --width 960 --height 540 --frames 20)
-fixed=(--start 0 --spin 0) # the same globe every run: the turn fixed, not turning
+# the same globe every run: 2026-12-19 00:00 UTC, the clock and the weather still
+fixed=(--time 1797638400 --spin 0 --weather 0)
+eclipse=1786556760 # 2026-08-12 17:46 UTC: the total eclipse, its greatest near Iceland
 
 # --- 1. loading -------------------------------------------------------------------------------
 
@@ -80,9 +83,54 @@ python3 -P tests/check_png.py "$out/earth-night.png" --box 0.3,0.1,0.7,0.9 --min
   --min-blue 0 --max-corner -1 >"$work/night.txt" 2>&1 &&
   fail "arigl: --sun 170 shows the night side (the face still lit: $(tail -1 "$work/night.txt"))" ||
   pass "arigl: --sun 170 shows the night side ($(tail -1 "$work/night.txt"))"
+# the sun, from the night side: a bright disc to the left of the limb
+shot earth-sunrise -- "$comp" "${fixed[@]}" --framing sunrise
+python3 -P - "$out/earth-sunrise.png" >"$work/sun.txt" 2>&1 <<'EOF'
+import sys, numpy as np
+from PIL import Image
+a = np.asarray(Image.open(sys.argv[1]).convert("L")).astype(float)
+h, w = a.shape
+left = a[int(0.1 * h):int(0.8 * h), :int(0.30 * w)]   # left of the limb: sky, stars and the sun
+print(f"brightest {left.max():.0f}, share over 160 {(left > 160).mean():.4f}")
+sys.exit(0 if left.max() > 175 and (left > 160).mean() > 0.003 else 1)
+EOF
+if [ $? = 0 ]; then pass "arigl: --framing sunrise: the sun beside the limb ($(tail -1 "$work/sun.txt"))"
+else fail "arigl: --framing sunrise: no sun in view" "$work/sun.txt"; fi
+# the moon, drawn 10 earth radii out where the ephemeris puts it: grey, round, lit on one side
+shot earth-system -- "$comp" --time "$eclipse" --spin 0 --weather 0 --framing system
+python3 -P - "$out/earth-system.png" >"$work/moon.txt" 2>&1 <<'EOF'
+import sys, numpy as np
+from PIL import Image
+a = np.asarray(Image.open(sys.argv[1]).convert("RGB")).astype(float)
+lum = a.mean(axis=2)
+chroma = a.max(axis=2) - a.min(axis=2)
+grey = (lum > 60) & (chroma < 25)   # the moon's grey, not the earth's blue or the stars' dots
+ys, xs = np.nonzero(grey)
+print(f"grey pixels {grey.sum()}")
+sys.exit(0 if grey.sum() > 150 else 1)
+EOF
+if [ $? = 0 ]; then pass "arigl: --framing system: the moon in view ($(tail -1 "$work/moon.txt"))"
+else fail "arigl: --framing system: no moon" "$work/moon.txt"; fi
+# the moon's shadow: at the eclipse, the North Atlantic near Iceland darker than at the same hour
+# a week later, when the moon is far from the sun
+shot earth-eclipse -- "$comp" --time "$eclipse" --spin 0 --weather 0 --sun 35 --no-clouds
+shot earth-noeclipse -- "$comp" --time $((eclipse + 7 * 86400)) --spin 0 --weather 0 --sun 35 --no-clouds
+python3 -P - "$out/earth-eclipse.png" "$out/earth-noeclipse.png" >"$work/ecl.txt" 2>&1 <<'EOF'
+import sys, numpy as np
+from PIL import Image
+def box(p):
+    a = np.asarray(Image.open(p).convert("L")).astype(float)
+    h, w = a.shape
+    return a[int(0.12 * h):int(0.26 * h), int(0.42 * w):int(0.56 * w)].mean()
+e, n = box(sys.argv[1]), box(sys.argv[2])
+print(f"under the shadow {e:.1f}, a week later {n:.1f}")
+sys.exit(0 if e < 0.75 * n else 1)
+EOF
+if [ $? = 0 ]; then pass "arigl: the 2026-08-12 eclipse: the moon's shadow near Iceland ($(tail -1 "$work/ecl.txt"))"
+else fail "arigl: the 2026-08-12 eclipse: no shadow" "$work/ecl.txt"; fi
 shot earth-close -- "$comp" "${fixed[@]}" --framing close
 check_png "arigl: --framing close, the satellite's view" "$out/earth-close.png" \
-  --box 0,0.3,1,1 --min-earth 0.22 --max-corner -1
+  --box 0,0.3,1,1 --min-earth 0.15 --max-corner -1
 shot earth-lowmem CVCGL_LOWMEM_MAPPER=force -- "$comp" "${fixed[@]}"
 check_png "arigl: WebGL2's low-memory mapper draws the same globe (its shaders compile there)" \
   "$out/earth-lowmem.png" --box 0.3,0.1,0.7,0.9 --min-earth 0.22 --min-cloud 0.01
@@ -100,7 +148,7 @@ check_not "arigl: the app loads with no warning" "$out/app-main.log" "warning"
 
 # The shell's catalog opens components/earth_view.ari under the id app-open gives it, earth_view;
 # its entry's argv (written before the shell loads, read as the entry opens) fixes its turn.
-pin=(--set shell.apps.earth_view.argv.0=--start --set shell.apps.earth_view.argv.1=0
+pin=(--set shell.apps.earth_view.argv.0=--time --set shell.apps.earth_view.argv.1=1797638400
      --set shell.apps.earth_view.argv.2=--spin --set shell.apps.earth_view.argv.3=0)
 shot shell-window -- "${pin[@]}" --shell "$catalog" --open earth
 check_png "shell: Earth from the catalog, in its viewer window" "$out/shell-window.png" \

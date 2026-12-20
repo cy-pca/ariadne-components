@@ -1,11 +1,17 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/transfix/libcvc/master/src/cvc/ariadne/schema/ari.v1.schema.json
 #
-# earth_view.ari: the earth, a turning globe under a sun, for a main view or a viewer window.
+# earth_view.ari: the earth and the moon under the sun, where they are now, for a main view or a
+# viewer window.
 #
-# A port of TX.WTF's old WebGL page background (cy-pca/txwtf-spa web/js/backgrounds/earth.js):
-# NASA's Blue Marble on a globe, the sun glinting on the oceans, a cloud layer drifting a little
-# faster than the ground, a blue glow round the limb, a starfield, and the globe turning once in
-# two minutes from where the UTC time of day puts it. The night side shows the cities' lights.
+# It began as TX.WTF's old WebGL page background (cy-pca/txwtf-spa web/js/backgrounds/earth.js):
+# NASA's Blue Marble on a globe, the sun glinting on the oceans, clouds drifting a little faster
+# than the ground, a blue glow round the limb, and stars. Here the sun is where it is: the
+# day side, the night side (the cities' lights) and the season's tilt come from the date and the
+# UTC time, by a low-precision solar ephemeris, and the sun itself is in the sky. The moon is a
+# globe of NASA's LRO maps, where a low-precision lunar ephemeris puts it, lit by the same sun (so
+# in its phase), and its shadow falls on the earth when it hides the sun. The clouds are two
+# layers: five days of NASA's daily cloud maps (MODIS, from GIBS) cross-fading as the weather
+# turns, with detail that forms and fades, and thin cirrus above them.
 #
 # One document, used four ways:
 #
@@ -16,43 +22,55 @@
 #   - load: cvc://components/ariadne-components/earth_view.ari   # in another document: in a
 #     as: earth                                      # window of its own, or with `view: main` (and
 #     view: main                                     # a top-level `front:` key) behind every window
-#     argv: [--framing, right, --spin, "240"]
-#   ari run components/earth_view.ari                # a terminal (no GL): a pre-rendered globe in
-#                                                    # half-blocks, or real pixels on kitty/Sixel
+#     argv: [--framing, right]
+#   ari run components/earth_view.ari                # a terminal (no GL): the globe pre-rendered
+#                                                    # in half-blocks, or real pixels on kitty/Sixel
 #
 # Its arguments (`--name value` on the command line, or a load:'s `argv:`) set where it starts;
 # the same settings are live under `earth.*` (the Controls window, its settings page in the
 # shell's Settings, or a program's state-set):
 #
-#   --spin S       seconds a turn (120, as the SPA); 0 holds it still; 86164 turns it in step
-#                  with the real earth
-#   --clouds/--no-clouds, --glow/--no-glow
-#   --sun DEG      where the sun is, in degrees to the left of the view (55): 0 lights the whole
-#                  face, 90 puts the terminator down the middle, 180 shows the night side
+#   --time T       the moment shown, in seconds since 1970 UTC (default: now)
+#   --spin S       seconds a turn: 86400 is real time (the default), 120 the SPA's spin (the
+#                  clock then runs 720 times as fast, the sun and the moon keeping up); 0 holds it
+#   --clouds/--no-clouds, --glow/--no-glow, --moon/--no-moon
+#   --weather S    seconds a day of the clouds' weather takes (60; 0 holds it)
+#   --sun DEG      where the camera is: the angle at the earth from the sun round to it,
+#                  counter-clockwise from above (30: the sun behind the camera, a little to the
+#                  left, and the face almost all day); 90 puts the terminator down the middle, 180
+#                  looks at the night side, the sun behind the globe
 #   --size X       the globe's size, 1 the default
 #   --framing F    center, right or left (the globe to one side, for a background with text
-#                  beside it), or close (near the surface, as the SPA's satellite view)
-#   --tilt DEG     the axis's tilt toward the viewer (23.4)
-#   --start DEG    the turn it starts at, in degrees (default: from the UTC time of day)
+#                  beside it), close (near the surface, as the SPA's satellite view), sunrise
+#                  (from the night side, the sun coming up behind the limb), or system (back far
+#                  enough to see the moon go round)
+#   --moon-distance D   the moon's distance as drawn, in earth radii (10: closer than it is, so it
+#                  is in view; `true` draws it at its real distance, about 60). Its shadow on the
+#                  earth always comes from the real distances.
 #   --view V       window or main: where a shell or a host shows it as it opens (main asks
 #                  for the main view: request.main_view)
 #
 # How it draws (README.md, "earth"): libcvc's sphere primitive has no texture coordinates, so
-# the globe, its clouds, its glow and the sky are one UV sphere mesh (earth/sphere.ply). The
-# globe's texture is an atlas (earth/textures/earth_atlas.jpg): the day map on top, and below it
-# the ocean mask and the city lights, which the globe's shader reads for the glint and the night
-# side. A host without the document's shaders (gl.scene.shaders) draws the day map with plain
-# lighting and leaves the clouds and glow out. Assets and their credits: earth/NOTICE.md.
+# every round thing is one UV sphere mesh (earth/sphere.ply). The globe's texture is an atlas
+# (earth/textures/earth_atlas.jpg): the day map on top, and below it the ocean mask, the city lights
+# and the land's height, which the globe's shader reads for the glint, the night side and the bump
+# map. The sun stands still (the scene's one light); each tick a program turns and tilts the earth
+# under it for the moment shown, and puts the moon where it is (node matrices: the DSL has no
+# atan). The moon's shadow is a shell round the earth whose matrix points at the moon and whose
+# opacity carries its distance, the only inputs a shader can be given. A host without the
+# document's shaders (gl.scene.shaders) draws the day map, the moon and the sun with plain
+# lighting, and leaves out the clouds, the glow and the shadow. Assets and credits:
+# earth/NOTICE.md.
 
 meta:
   name: Earth
   min_libcvc: "4.0.21"
-  description: The earth, a turning globe under a sun, for a main view or a viewer window.
+  description: The earth and the moon under the sun, where they are now, as a main view or in a viewer window.
 
 requires:
   - name: gl.scene                  # the globe; without it, the pre-rendered globe (below)
     optional: true
-  - name: gl.scene.shaders          # the glint, the night lights, the clouds and the glow
+  - name: gl.scene.shaders          # the glint, the night lights, the clouds, the glow, the shadow
     optional: true
   - name: request.main_view         # --view main asks for the main view
     optional: true
@@ -60,63 +78,168 @@ requires:
     optional: true
 
 args:
-  spin: {type: float, default: 120, help: "seconds a turn (0 holds it still)"}
-  clouds: {type: bool, default: true, help: the cloud layer}
+  time: {type: float, help: "the moment shown, seconds since 1970 UTC (default: now)"}
+  spin: {type: float, default: 86400, help: "seconds a turn: 86400 real time, 120 the SPA's spin, 0 still"}
+  clouds: {type: bool, default: true, help: the cloud layers}
+  weather: {type: float, default: 60, help: "seconds a day of the clouds' weather takes (0 holds it)"}
   glow: {type: bool, default: true, help: the glow round the limb}
-  sun: {type: float, default: 55, help: "the sun, in degrees to the left of the view"}
+  moon: {type: bool, default: true, help: the moon}
+  moon-distance: {type: string, default: "10", help: "the moon's distance as drawn, earth radii, or true"}
+  sun: {type: float, default: 30, help: "the sun, in degrees to the left of the view"}
   size: {type: float, default: 1, help: "the globe's size (1)"}
-  framing: {type: string, default: center, help: "center, right, left or close"}
-  tilt: {type: float, default: 23.4, help: "the axis's tilt toward the viewer, degrees"}
-  start: {type: float, help: "the turn it starts at, degrees (default: the UTC time of day)"}
+  framing: {type: string, default: center, help: "center, right, left, close, sunrise or system"}
   view: {type: string, default: window, help: "window or main, where a host first shows it"}
 
 state:
   earth.ticks: "0"
-  fx.clouds: "0"                    # the cloud layer's opacity (0 hides it)
+  fx.clouds: "0"                    # the cloud layers' opacity (0 hides them)
   fx.glow: "0"                      # the glow's (0 hides it)
+  fx.shaders: "0"                   # 1 where the document's shaders run (the shadow, the halo)
+  fx.moon_d: "0.5"                  # the moon's real distance, (earth radii - 50) / 20: the shadow's
   fx.applied: ""                    # the settings last applied, as one string
   fx.camera: ""                     # the camera pose last applied
   term.frame: "0"                   # the terminal globe's frame
 
 functions: |
+  (defun rad (d) (* d (/ (math.pi) 180.0)))
+  (defun wrap360 (d) (- d (* 360.0 (math.floor (/ d 360.0)))))
+  (defun dot3 (a b) (+ (* (nth a 0) (nth b 0)) (* (nth a 1) (nth b 1)) (* (nth a 2) (nth b 2))))
+  (defun add3 (a b) (list (+ (nth a 0) (nth b 0)) (+ (nth a 1) (nth b 1)) (+ (nth a 2) (nth b 2))))
+  (defun mul3 (a k) (list (* (nth a 0) k) (* (nth a 1) k) (* (nth a 2) k)))
+  (defun cross3 (a b)
+    (list (- (* (nth a 1) (nth b 2)) (* (nth a 2) (nth b 1)))
+          (- (* (nth a 2) (nth b 0)) (* (nth a 0) (nth b 2)))
+          (- (* (nth a 0) (nth b 1)) (* (nth a 1) (nth b 0)))))
+  (defun unit3 (a) (mul3 a (/ 1.0 (math.sqrt (dot3 a a)))))
+  ; A node's matrix key: columns C0 C1 C2 (the node's axes, in its parent's frame) scaled by S,
+  ; and the translation TR; 16 numbers, row by row.
+  (defun mat-key (c0 c1 c2 s tr)
+    (string.join
+      (list (str (* s (nth c0 0))) (str (* s (nth c1 0))) (str (* s (nth c2 0))) (str (nth tr 0))
+            (str (* s (nth c0 1))) (str (* s (nth c1 1))) (str (* s (nth c2 1))) (str (nth tr 1))
+            (str (* s (nth c0 2))) (str (* s (nth c1 2))) (str (* s (nth c2 2))) (str (nth tr 2))
+            "0" "0" "0" "1")
+      ","))
+  ; A turn of C, S (its cosine and sine) about z, scaled by K, as a matrix key (a matrix is the
+  ; whole pose: the shells' scales go in it).
+  (defun turn-key (c s k) (mat-key (list c s 0.0) (list (- 0.0 s) c 0.0) (list 0.0 0.0 1.0) k (list 0.0 0.0 0.0)))
+  ; Equatorial (x toward the March equinox) to earth-fixed (x toward longitude 0), at sidereal angle GM.
+  (defun ecef (v gm)
+    (list (+ (* (nth v 0) (math.cos gm)) (* (nth v 1) (math.sin gm)))
+          (- (* (nth v 1) (math.cos gm)) (* (nth v 0) (math.sin gm)))
+          (nth v 2)))
+  ; The sun stands still, toward S (the light's azimuth -55, on the horizon).
+  (defun sun-dir () (list -0.8191520 -0.5735764 0.0))
   ; The settings as one string: on_tick applies them again only when it changes.
   (defun earth-signature ()
     (string.join (list (state-get "earth.spin") (state-get "earth.clouds") (state-get "earth.glow")
-                       (state-get "earth.size") (state-get "earth.tilt") (state-get "earth.paused"))
+                       (state-get "earth.moon") (state-get "earth.paused") (state-get "earth.weather"))
                  " "))
   (defun earth-camera-signature ()
     (string.join (list (state-get "earth.sun") (state-get "earth.framing")) " "))
-  ; The turn the globe starts at, in degrees: --start, else where the UTC time of day puts the
-  ; sub-solar longitude, facing the sun (the SPA's "noon UTC faces Greenwich", with the sun where
-  ; it is here: at -145 degrees from +x, longitude 0 on the mesh's +x).
-  (defun earth-start-turn ()
-    (set given (state-get "args.start"))
-    (if (and given (not (= given "")))
-      (float given)
-      (+ -145.0 (* (- (/ (% (time-now) 86400.0) 3600.0) 12.0) 15.0))))
-  ; Seconds into the 120 s turn animations for a turn in degrees.
-  (defun earth-turn-time (deg)
-    (* 120.0 (/ (- deg (* 360.0 (math.floor (/ deg 360.0)))) 360.0)))
-  ; The globe's settings, written where the scene reads them.
+  ; The settings that are not the clock's: what is shown, and the weather's speed.
   (defun earth-apply ()
-    (set spin (float (state-get "earth.spin")))
     (set shaders (has? "gl.scene.shaders"))
-    (set size (str (float (state-get "earth.size"))))
-    (set tilt (str (float (state-get "earth.tilt"))))
-    (if (or (= (state-get "earth.paused") "1") (<= spin 0.0))
+    (set weather (float (state-get "earth.weather")))
+    ; the weather: 300 s of animation for the five days, so 60 s a day at speed 1
+    (if (or (= (state-get "earth.paused") "1") (<= weather 0.0))
+      (state-set "animations.weather.playing" "0")
       (begin
-        (state-set "animations.spin.playing" "0")
-        (state-set "animations.drift.playing" "0"))
-      (begin
-        (state-set "animations.spin.speed" (str (/ 120.0 spin)))
-        (state-set "animations.drift.speed" (str (* 1.15 (/ 120.0 spin))))
-        (state-set "animations.spin.playing" "1")
-        (state-set "animations.drift.playing" "1")))
-    (state-set "fx.clouds" (if (and shaders (= (state-get "earth.clouds") "1")) "0.85" "0"))
+        (state-set "animations.weather.speed" (str (/ 60.0 weather)))
+        (state-set "animations.weather.playing" "1")))
+    (state-set "fx.shaders" (if shaders "1" "0"))
+    (state-set "fx.clouds" (if (and shaders (= (state-get "earth.clouds") "1")) "0.92" "0"))
     (state-set "fx.glow" (if (and shaders (= (state-get "earth.glow") "1")) "0.99" "0"))
-    (state-set "graphics.root.children.earth.scale" (string.join (list size size size) ","))
-    (state-set "graphics.root.children.earth.rotation" (string.join (list tilt "0" "0") ","))
+    (state-set "fx.moon" (if (= (state-get "earth.moon") "1") "1" "0"))
     (state-set "fx.applied" (earth-signature)))
+  ; The moment shown moves on by the wall clock's step, times the speed (86400 / spin).
+  (defun earth-clock ()
+    (set now (time-now))
+    (set dt (- now (float (state-get "earth.t_wall"))))
+    (state-set "earth.t_wall" (str now))
+    (set spin (float (state-get "earth.spin")))
+    (if (and (> spin 0.0) (not (= (state-get "earth.paused") "1")) (> dt 0.0) (< dt 5.0))
+      (state-set "earth.t_sim" (str (+ (float (state-get "earth.t_sim")) (* dt (/ 86400.0 spin)))))
+      #f)
+    (float (state-get "earth.t_sim")))
+  ; The earth, the clouds, the moon and its shadow, for the moment WHEN (seconds since 1970 UTC), by
+  ; the Astronomical Almanac's low-precision formulas (the sun to about 0.01 degree, the moon to
+  ; about 0.3): the sun's ecliptic longitude, the obliquity and the sidereal time give the
+  ; sub-solar point; the moon's longitude, latitude and parallax its place and distance.
+  (defun earth-place (when)
+    (set n (- (+ (/ when 86400.0) 2440587.5) 2451545.0))
+    (set tc (/ n 36525.0))
+    (set g (rad (+ 357.528 (* 0.9856003 n))))
+    (set lam (rad (+ 280.460 (* 0.9856474 n) (* 1.915 (math.sin g)) (* 0.020 (math.sin (* 2.0 g))))))
+    (set eps (rad (- 23.439 (* 0.0000004 n))))
+    (set gm (rad (wrap360 (+ 280.46061837 (* 360.98564736629 n)))))
+    (set se (ecef (list (math.cos lam) (* (math.cos eps) (math.sin lam)) (* (math.sin eps) (math.sin lam))) gm))
+    (set lm (rad (+ 218.32 (* 481267.881 tc)
+                    (* 6.29 (math.sin (rad (+ 135.0 (* 477198.87 tc)))))
+                    (* -1.27 (math.sin (rad (- 259.3 (* 413335.36 tc)))))
+                    (* 0.66 (math.sin (rad (+ 235.7 (* 890534.22 tc)))))
+                    (* 0.21 (math.sin (rad (+ 269.9 (* 954397.74 tc)))))
+                    (* -0.19 (math.sin (rad (+ 357.5 (* 35999.05 tc)))))
+                    (* -0.11 (math.sin (rad (+ 186.5 (* 966404.03 tc))))))))
+    (set bm (rad (+ (* 5.13 (math.sin (rad (+ 93.3 (* 483202.02 tc)))))
+                    (* 0.28 (math.sin (rad (+ 228.2 (* 960400.89 tc)))))
+                    (* -0.28 (math.sin (rad (+ 318.3 (* 6003.15 tc)))))
+                    (* -0.17 (math.sin (rad (- 217.6 (* 407332.21 tc))))))))
+    (set pm (rad (+ 0.9508 (* 0.0518 (math.cos (rad (+ 135.0 (* 477198.87 tc)))))
+                    (* 0.0095 (math.cos (rad (- 259.3 (* 413335.36 tc)))))
+                    (* 0.0078 (math.cos (rad (+ 235.7 (* 890534.22 tc)))))
+                    (* 0.0028 (math.cos (rad (+ 269.9 (* 954397.74 tc))))))))
+    (set mdist (/ 1.0 (math.sin pm)))
+    (set ml (list (* (math.cos bm) (math.cos lm)) (* (math.cos bm) (math.sin lm)) (math.sin bm)))
+    (set me (ecef (list (nth ml 0)
+                        (- (* (nth ml 1) (math.cos eps)) (* (nth ml 2) (math.sin eps)))
+                        (+ (* (nth ml 1) (math.sin eps)) (* (nth ml 2) (math.cos eps))))
+                  gm))
+    ; The tilt: the earth's axis leaned toward the sun by the declination (z turned toward S
+    ; about z x S, Rodrigues' formula). Its columns are where the earth-fixed axes go.
+    (set sd (nth se 2))
+    (set cd (math.sqrt (- 1.0 (* sd sd))))
+    (set ax 0.5735764)
+    (set ay -0.8191520)
+    (set c0 (list (+ cd (* (- 1.0 cd) ax ax)) (* (- 1.0 cd) ax ay) (- 0.0 (* sd ay))))
+    (set c1 (list (* (- 1.0 cd) ax ay) (+ cd (* (- 1.0 cd) ay ay)) (* sd ax)))
+    (set c2 (list (* sd ay) (- 0.0 (* sd ax)) cd))
+    ; The turn: the sub-solar meridian (the sun's earth-fixed direction, flattened) onto S.
+    (set sx (nth (sun-dir) 0))
+    (set sy (nth (sun-dir) 1))
+    (set hx (nth se 0))
+    (set hy (nth se 1))
+    (set hn (math.sqrt (+ (* hx hx) (* hy hy))))
+    (set ct (/ (+ (* hx sx) (* hy sy)) hn))
+    (set st (/ (- (* hx sy) (* hy sx)) hn))
+    (set size (float (state-get "earth.size")))
+    (state-set "graphics.root.children.earth.matrix" (mat-key c0 c1 c2 size (list 0.0 0.0 0.0)))
+    (state-set "graphics.root.children.earth.children.globe.matrix" (turn-key ct st 1.0))
+    ; the clouds drift east over the ground, the low ones 15% of its turn, the cirrus 30%
+    (set days (/ (- when (float (state-get "earth.t_start"))) 86400.0))
+    (set d1 (rad (* 54.0 days)))
+    (set d2 (rad (* 108.0 days)))
+    (state-set "graphics.root.children.earth.children.clouds.matrix"
+               (turn-key (- (* ct (math.cos d1)) (* st (math.sin d1))) (+ (* st (math.cos d1)) (* ct (math.sin d1))) 1.006))
+    (state-set "graphics.root.children.earth.children.clouds_high.matrix"
+               (turn-key (- (* ct (math.cos d2)) (* st (math.sin d2))) (+ (* st (math.cos d2)) (* ct (math.sin d2))) 1.012))
+    ; The moon in the world: earth-fixed, turned, then tilted.
+    (set mt (list (- (* ct (nth me 0)) (* st (nth me 1))) (+ (* st (nth me 0)) (* ct (nth me 1))) (nth me 2)))
+    (set mw (add3 (add3 (mul3 c0 (nth mt 0)) (mul3 c1 (nth mt 1))) (mul3 c2 (nth mt 2))))
+    (set north c2)
+    ; its near side (the map's longitude 0, local +x) toward the earth, its north up
+    (set mx (mul3 mw -1.0))
+    (set mz (unit3 (add3 north (mul3 mx (- 0.0 (dot3 north mx))))))
+    (set my (cross3 mz mx))
+    (set dd (state-get "earth.moon_distance"))
+    (set draw (if (= dd "true") mdist (float dd)))
+    (set radius (* 0.2727 size (if (= dd "true") 1.0 1.8)))
+    (state-set "graphics.root.children.moon.matrix" (mat-key mx my mz radius (mul3 mw (* draw size))))
+    ; the shadow's shell: its z toward the moon; its opacity the moon's real distance
+    (set sx2 (unit3 (add3 north (mul3 mw (- 0.0 (dot3 north mw))))))
+    (state-set "graphics.root.children.eclipse.matrix" (mat-key sx2 (cross3 mw sx2) mw (* 1.014 size) (list 0.0 0.0 0.0)))
+    (state-set "fx.moon_d" (str (math.clamp (/ (- mdist 50.0) 20.0) 0.05 0.95)))
+    (state-set "earth.moon_earth_radii" (str mdist)))
   ; The camera for the sun's angle and the framing. The sun stands still (azimuth -55: at -145
   ; degrees from +x, as an orbit camera counts), and the camera goes round to put it where it is
   ; asked for. Written once the scene has framed its camera (on_tick, below), for the main view
@@ -124,17 +247,23 @@ functions: |
   ; FAR scales the distance, for a camera with another field of view.
   (defun earth-camera-at (view far sun framing)
     (set close (= framing "close"))
-    (set az (+ -145.0 sun))
-    (set a (* (/ (math.pi) 180.0) az))
+    ; sunrise: from the night side, the sun just behind the limb, low and to the left
+    (set az (+ -145.0 (if (= framing "sunrise") 154.0 sun)))
+    (set a (rad az))
     (set side (if (= framing "right") -1.25 (if (= framing "left") 1.25 0.0)))
+    ; sunrise looks past the limb toward the sun: its target moves that way
+    (set toward (if (= framing "sunrise") 1.25 0.0))
+    (set dist (if close 1.32 (if (= framing "system") 30.0 (if (= framing "sunrise") 3.3 3.45))))
     (set cam (string.join (list "viewers." view ".camera.") ""))
     (state-set (string.join (list cam "mode") "") "0")
     (state-set (string.join (list cam "orbit.azimuth") "") (str az))
-    (state-set (string.join (list cam "orbit.elevation") "") (if close "4" "8"))
-    (state-set (string.join (list cam "orbit.distance") "") (str (* far (if close 1.32 3.45))))
+    (state-set (string.join (list cam "orbit.elevation") "") (if close "4" (if (= framing "system") "25" (if (= framing "sunrise") "7" "8"))))
+    (state-set (string.join (list cam "orbit.distance") "") (str (* far dist (float (state-get "earth.size")))))
     ; the target moves sideways in the view, along the camera's right: (-sin a, cos a)
-    (state-set (string.join (list cam "orbit.center.x") "") (str (* side (- 0.0 (math.sin a)))))
-    (state-set (string.join (list cam "orbit.center.y") "") (str (* side (math.cos a))))
+    (state-set (string.join (list cam "orbit.center.x") "")
+               (str (+ (* side (- 0.0 (math.sin a))) (* toward (nth (sun-dir) 0)))))
+    (state-set (string.join (list cam "orbit.center.y") "")
+               (str (+ (* side (math.cos a)) (* toward (nth (sun-dir) 1)))))
     (state-set (string.join (list cam "orbit.center.z") "") (if close "0.55" "0")))
   (defun earth-camera ()
     (set sun (float (state-get "earth.sun")))
@@ -146,15 +275,21 @@ functions: |
 
 init: |
   (begin
+    (set given (state-get "args.time"))
+    (set t0 (if (and given (not (= given ""))) (float given) (time-now)))
+    (state-set "earth.t_start" (str t0))
+    (state-set "earth.t_sim" (str t0))
+    (state-set "earth.t_wall" (str (time-now)))
     (state-set "earth.spin" (state-get "args.spin"))
     (state-set "earth.clouds" (if (= (state-get "args.clouds") "true") "1" "0"))
     (state-set "earth.glow" (if (= (state-get "args.glow") "true") "1" "0"))
+    (state-set "earth.moon" (if (= (state-get "args.moon") "true") "1" "0"))
+    (state-set "earth.moon_distance" (state-get "args.moon-distance"))
+    (state-set "earth.weather" (state-get "args.weather"))
     (state-set "earth.sun" (state-get "args.sun"))
     (state-set "earth.size" (state-get "args.size"))
     (state-set "earth.framing" (state-get "args.framing"))
-    (state-set "earth.tilt" (state-get "args.tilt"))
     (state-set "earth.paused" "0")
-    (state-set "earth.start_time" (str (earth-turn-time (earth-start-turn))))
     (state-set "earth.has_scene" (if (has? "gl.scene") "1" "0"))
     ; The terminal's frames: beside this document when it runs on its own. Mounted, an image's
     ; relative file:// resolves against the outermost document, not this one (the scene's
@@ -168,13 +303,8 @@ on_tick: |
   (begin
     (state-set "earth.ticks" (str (+ (int (state-get "earth.ticks")) 1)))
     (if (not (= (state-get "fx.applied") (earth-signature))) (earth-apply) #f)
-    ; the scene sets its animations to their start as it is realized, after init: so the
-    ; starting turn goes on at the second tick
-    (if (= (int (state-get "earth.ticks")) 2)
-      (begin
-        (state-set "animations.spin.time" (state-get "earth.start_time"))
-        (state-set "animations.drift.time" (state-get "earth.start_time")))
-      #f)
+    (set shown (earth-clock))
+    (if (= (state-get "earth.has_scene") "1") (earth-place shown) #f)
     ; the scene frames its camera as a view first draws it; the pose goes on after that, and
     ; again whenever the sun or the framing changes
     (if (and (>= (int (state-get "earth.ticks")) 3)
@@ -183,32 +313,36 @@ on_tick: |
     (if (and (= (int (state-get "earth.ticks")) 2) (= (state-get "args.view") "main")
              (has? "request.main_view"))
       (app-request-view "main") #f)
-    ; the terminal's globe: 24 frames a turn, 5 s each at the default spin
+    ; the terminal's globe: frame k is the hour k UTC (tools/render-frames.sh)
     (if (= (state-get "earth.has_scene") "0")
-      (if (and (> (float (state-get "earth.spin")) 0.0) (not (= (state-get "earth.paused") "1")))
-        ; frame k is the turn k * 15 degrees; the start turn is earth.start_time * 3 degrees
-        (state-set "term.frame"
-                   (str (% (int (math.floor (+ (/ (* 24.0 (time-now)) (float (state-get "earth.spin")))
-                                               (/ (float (state-get "earth.start_time")) 5.0))))
-                           24)))
-        #f)
+      (state-set "term.frame" (str (int (math.floor (/ (- shown (* 86400.0 (math.floor (/ shown 86400.0)))) 3600.0)))))
       #f))
 
 units:
   earth_controls:
     type: group
     children:
-      - checkbox: Clouds
-        bind: earth.clouds
-      - checkbox: Glow
-        bind: earth.glow
+      - combo: Speed
+        bind: earth.spin
+        options: [Real time, An hour a turn, Ten minutes a turn, "Two minutes a turn (the SPA's)", Thirty seconds a turn]
+        values: ["86400", "3600", "600", "120", "30"]
       - checkbox: Paused
         bind: earth.paused
-      - slider_float: Seconds a turn
-        bind: earth.spin
+      - checkbox: Clouds
+        bind: earth.clouds
+      - slider_float: Seconds a day of weather
+        bind: earth.weather
         lo: 0
         hi: 600
         fmt: "%.0f s"
+      - checkbox: Glow
+        bind: earth.glow
+      - checkbox: Moon
+        bind: earth.moon
+      - combo: The moon drawn at
+        bind: earth.moon_distance
+        options: ["10 earth radii (in view)", "Its real distance"]
+        values: ["10", "true"]
       - slider_float: Sun
         bind: earth.sun
         lo: 0
@@ -220,14 +354,11 @@ units:
         lo: 0.3
         hi: 2.5
         fmt: "%.2f"
-      - slider_float: Tilt
-        bind: earth.tilt
-        lo: -90
-        hi: 90
-        fmt: "%.1f deg"
       - combo: Framing
         bind: earth.framing
-        options: [center, right, left, close]
+        options: [center, right, left, close, sunrise, system]
+      - text: Shown (UTC seconds)
+        bind: earth.t_sim
 
 contributes:
   settings:
@@ -243,8 +374,9 @@ windows:
     pos: [24, 48]
     children:
       - include: earth_controls
-  # A terminal without GL: the globe, pre-rendered from this scene (tools/render-frames.sh), in
-  # half-blocks or a kitty/Sixel terminal's real pixels, turning a frame each 1/24 of a turn.
+  # A terminal without GL: the globe, pre-rendered from this scene for each hour of a day
+  # (tools/render-frames.sh), in half-blocks or a kitty/Sixel terminal's real pixels, the hour's
+  # frame shown.
   - window: Earth
     id: earth_terminal
     visible_when: (not (has? "gl.scene"))
@@ -253,13 +385,13 @@ windows:
         bind: (string.join (list (state-get "term.frames") (state-get "term.frame") ".jpg") "")
         size: [400, 400]
         fit: contain
-      - text: "The globe turns a frame every 1/24 of a turn. arigl draws it live."
+      - text: "The globe as it is at this hour (UTC). arigl draws it live."
       - button: Set as the main window's picture
         visible_when: (has? "request.main_window")
         on: |
           (app-set-main-window
-            (dict "show" "image" "image.src" "earth/frames/earth_0.jpg" "image.fit" "contain"
-                  "color" "#000000"))
+            (dict "show" "image" "image.src" (string.join (list "earth/frames/earth_" (state-get "term.frame") ".jpg") "")
+                  "image.fit" "contain" "color" "#000000"))
 
 assets:
   sphere: { source: { file: earth/sphere.ply } }
@@ -270,28 +402,26 @@ scene:
   cameras:
     # where the main view starts, before on_tick puts the camera where the settings say
     - camera: main
-      position: [0, -3.42, 0.5]
+      position: [-1.46, -3.13, 0.48]
       target: [0, 0, 0]
       fov: 45
   lights:
-    # the sun, 55 degrees to the left of the starting view and 20 above it; the night side
-    # gets the material's ambient alone. The globe's shader reads this light (light 0).
+    # the sun, which stands still: the earth turns and tilts under it (on_tick). The shaders read
+    # this light (light 0); the night side gets the materials' ambient alone.
     - light: sun
       kind: directional
       azimuth: -55
-      elevation: 20
+      elevation: 0
       intensity: 1.0
       color: [1.0, 0.98, 0.94]
   animations:
-    # a turn in 120 s; on_tick sets the speed from earth.spin, and init the starting turn
-    - animation: spin
+    # the weather's clock: the cloud layers' shaders get no time of their own, so the green of
+    # their colour carries it, 0 to 1 over the five days (the red and blue stay 1)
+    - animation: weather
       loop: true
       tracks:
-        - { node: globe, key: rotation, keys: [[0, [0, 0, 0]], [120, [0, 0, 360]]] }
-    - animation: drift
-      loop: true
-      tracks:
-        - { node: clouds, key: rotation, keys: [[0, [0, 0, 0]], [120, [0, 0, 360]]] }
+        - { node: clouds, key: color, keys: [[0, [1, 0, 1]], [300, [1, 1, 1]]] }
+        - { node: clouds_high, key: color, keys: [[0, [1, 0, 1]], [300, [1, 1, 1]]] }
   nodes:
     - node: sky
       source: { asset: sphere }
@@ -303,9 +433,103 @@ scene:
         color: [1, 1, 1]
         ambient: 1.0
         diffuse: 0.0
+    # The sun, where the light comes from, 30 units off (its disc drawn larger than it is).
+    - node: sun
+      source: { asset: sphere }
+      transform: { position: [-24.574561, -17.207293, 0], scale: 0.45 }
+      casts_shadow: false
+      material: { color: [1.0, 0.97, 0.88], ambient: 1.0, diffuse: 0.0, opaque: true }
+    - node: sun_halo
+      source: { asset: sphere }
+      transform: { position: [-24.574561, -17.207293, 0], scale: 4.0 }
+      casts_shadow: false
+      visible: fx.shaders
+      material: { color: [1.0, 0.93, 0.78], opacity: 0.99 }
+      # the glare round the sun: brightest at its centre as seen from the camera, gone at the
+      # halo's edge
+      shader:
+        fragment:
+          - at: "//VTK::TCoord::Impl"
+            code: |
+              //VTK::TCoord::Impl
+                {
+                  if (!gl_FrontFacing) discard;
+                  float eX = max(dot(normalize(normalVCVSOutput), normalize(-vertexVC.xyz)), 0.0);
+                  float eA = 0.85 * pow(eX, 14.0) + 0.25 * pow(eX, 3.0);
+                  fragOutput0 = vec4(diffuseColor, eA * opacity);
+                }
+    # The moon, placed and turned by on_tick (its matrix): its near side toward the earth.
+    - node: moon
+      source: { asset: sphere }
+      casts_shadow: false
+      visible: fx.moon
+      material:
+        texture: earth/textures/moon_atlas.jpg
+        uv: { scale: [1, 0.6666667], offset: [0, 0.3333333] }   # the colour map, the top 2/3
+        opaque: true
+        color: [1, 1, 1]
+        ambient: 0.015                # earthshine, about
+        diffuse: 1.0
+      # lit by the sun, the bottom third's height (LRO's elevation) as its bump map
+      shader:
+        fragment:
+          - at: "//VTK::TCoord::Impl"
+            code: |
+              //VTK::TCoord::Impl
+                {
+                  float eH = texture(actortexture, vec2(tcoordVCVSOutput.x, 0.6666667 + 0.5 * tcoordVCVSOutput.y)).r;
+                  vec3 eN = normalize(normalVCVSOutput);
+                  vec3 eSx = dFdx(vertexVC.xyz), eSy = dFdy(vertexVC.xyz);
+                  vec3 eR1 = cross(eSy, eN), eR2 = cross(eN, eSx);
+                  float eDet = dot(eSx, eR1);
+                  vec3 eGrad = sign(eDet) * (dFdx(eH) * eR1 + dFdy(eH) * eR2);
+                  eN = normalize(abs(eDet) * eN - 0.004 * eGrad);
+                  float eNL = max(dot(eN, -lightDirectionVC0), 0.0);
+                  fragOutput0 = vec4(tcolor.rgb * (ambientColor + diffuseColor * eNL * lightColor0), 1.0);
+                }
+    # The moon's shadow on the earth: a shell just above the cirrus whose z (its matrix, from
+    # on_tick) points at the moon and whose opacity is the moon's real distance, (radii - 50) / 20.
+    # Each point darkens by the share of the sun's disc the moon hides from it: the penumbra, and
+    # in a total eclipse the umbra's dark spot.
+    - node: eclipse
+      casts_shadow: false
+      source: { asset: sphere }
+      visible: fx.shaders
+      material: { color: [0, 0, 0], opacity: { bind: fx.moon_d, default: 0.5 } }
+      shader:
+        fragment:
+          - at: "//VTK::TCoord::Impl"
+            code: |
+              //VTK::TCoord::Impl
+                {
+                  if (!gl_FrontFacing) discard;
+                  vec3 eP = normalize(normalVCVSOutput);          // the point, from the earth's centre
+                  vec3 eS = -lightDirectionVC0;                   // toward the sun
+                  vec3 eM = normalize(normalMatrix * vec3(0.0, 0.0, 1.0)) * (50.0 + 20.0 * opacity);
+                  vec3 eD = eM - eP;                              // to the moon, in earth radii
+                  float eAlong = dot(eD, eS);
+                  float ePerp = length(eD - eAlong * eS);
+                  float eSep = atan(ePerp, max(eAlong, 1e-6));    // the sun's and the moon's centres apart
+                  float eRm = asin(0.2727 / length(eD));          // the moon's angular radius
+                  float eRs = 0.004654;                           // the sun's
+                  float eCover = 0.0;
+                  if (eAlong > 0.0 && eSep < eRs + eRm) {
+                    if (eSep <= abs(eRm - eRs)) {
+                      eCover = min(1.0, (eRm * eRm) / (eRs * eRs));
+                    } else {
+                      // the area of two discs' overlap, over the sun's disc
+                      float eD2 = eSep * eSep;
+                      float eA1 = eRs * eRs * acos(clamp((eD2 + eRs * eRs - eRm * eRm) / (2.0 * eSep * eRs), -1.0, 1.0));
+                      float eA2 = eRm * eRm * acos(clamp((eD2 + eRm * eRm - eRs * eRs) / (2.0 * eSep * eRm), -1.0, 1.0));
+                      float eK = (-eSep + eRs + eRm) * (eSep + eRs - eRm) * (eSep - eRs + eRm) * (eSep + eRs + eRm);
+                      eCover = clamp((eA1 + eA2 - 0.5 * sqrt(max(eK, 0.0))) / (3.1415927 * eRs * eRs), 0.0, 1.0);
+                    }
+                  }
+                  float eDayside = smoothstep(-0.05, 0.10, dot(eP, eS));
+                  fragOutput0 = vec4(0.0, 0.0, 0.0, 0.93 * eCover * eDayside);
+                }
     - node: earth
       type: group
-      transform: { rotation: [23.4, 0, 0] }
       children:
         - node: globe
           source: { asset: sphere }
@@ -319,9 +543,12 @@ scene:
             diffuse: 1.0
             specular: 0.55           # the glint on water: its strength ...
             specular_power: 28       # ... and its size (higher is smaller)
+          # (In the shader the texture's v runs from the image's top, 0, to its bottom, 1, and the
+          # mesh's from the north pole down: the day map is v 0..2/3 there, its surface data
+          # 2/3 + v/2.)
           # Phong lighting of its own, after the texture: the ocean mask (the atlas's surface
-          # data, red) keeps the glint to the water, and the city lights (green) glow where the
-          # sun has set. Written against what both of VTK's polydata mappers declare by then
+          # data, red) keeps the glint to the water, the city lights (green) glow where the sun
+          # has set, and the land's height (blue) is the bump map. Written against what both of VTK's polydata mappers declare by then
           # (the desktop's and WebGL2's low-memory one): fragOutput0, tcolor, normalVCVSOutput,
           # vertexVC, lightDirectionVC0, lightColor0 and the material's colours.
           shader:
@@ -330,13 +557,20 @@ scene:
                 code: |
                   //VTK::TCoord::Impl
                     {
-                      vec2 eAuxUV = vec2(tcoordVCVSOutput.x, (tcoordVCVSOutput.y - 0.3333333) * 0.5);
+                      vec2 eAuxUV = vec2(tcoordVCVSOutput.x, 0.6666667 + 0.5 * tcoordVCVSOutput.y);
                       vec4 eSurf = texture(actortexture, eAuxUV);
                       vec3 eN = normalize(normalVCVSOutput);
+                      // the land's height (blue) bends the normal: Mikkelsen's surface gradient,
+                      // as libcvc's terrain_bump preset does, the relief exaggerated many times
+                      vec3 eSx = dFdx(vertexVC.xyz), eSy = dFdy(vertexVC.xyz);
+                      vec3 eR1 = cross(eSy, eN), eR2 = cross(eN, eSx);
+                      float eDet = dot(eSx, eR1);
+                      vec3 eGrad = sign(eDet) * (dFdx(eSurf.b) * eR1 + dFdy(eSurf.b) * eR2);
+                      eN = normalize(abs(eDet) * eN - 0.018 * eGrad);
                       vec3 eL = -lightDirectionVC0;
                       vec3 eV = normalize(-vertexVC.xyz);
                       float eNL = dot(eN, eL);
-                      float eDay = smoothstep(-0.10, 0.15, eNL);
+                      float eDay = smoothstep(-0.10, 0.15, dot(normalize(normalVCVSOutput), eL));
                       vec3 eH = normalize(eL + eV);
                       float eGlint = pow(max(dot(eN, eH), 0.0), specularPower) * eSurf.r * step(0.0, eNL);
                       vec3 eCol = tcolor.rgb * (ambientColor + diffuseColor * max(eNL, 0.0) * lightColor0)
@@ -350,22 +584,112 @@ scene:
           casts_shadow: false
           material:
             texture: earth/textures/clouds.jpg
-            color: [1, 1, 1]
+            color: [1, 0, 1]           # the green is the weather's clock (animations: weather)
             ambient: 0.04
             diffuse: 1.0
             opacity: { bind: fx.clouds, default: 0 }
-          # white clouds, as opaque as the map is bright, lit by the sun; the far side left out
+          # The weather: the cloud cover cross-fades through the five days of NASA's daily maps
+          # (the atlas's top red, green, blue and bottom red, green), and fractal noise on the
+          # sphere, its domain going round a loop as the weather's clock does, gives it its
+          # detail, forming and fading. Lit by the sun; the far side left out.
           shader:
             fragment:
+              - at: "//VTK::Normal::Dec"
+                code: &cloud_noise |
+                  //VTK::Normal::Dec
+                  float eHash(vec3 p) {
+                    p = fract(p * 0.3183099 + vec3(0.11, 0.17, 0.13));
+                    p *= 17.0;
+                    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+                  }
+                  float eNoise(vec3 x) {
+                    vec3 i = floor(x);
+                    vec3 f = fract(x);
+                    f = f * f * (3.0 - 2.0 * f);
+                    return mix(mix(mix(eHash(i), eHash(i + vec3(1.0, 0.0, 0.0)), f.x),
+                                   mix(eHash(i + vec3(0.0, 1.0, 0.0)), eHash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+                               mix(mix(eHash(i + vec3(0.0, 0.0, 1.0)), eHash(i + vec3(1.0, 0.0, 1.0)), f.x),
+                                   mix(eHash(i + vec3(0.0, 1.0, 1.0)), eHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+                  }
+                  float eFbm(vec3 p) {
+                    float s = 0.0;
+                    float a = 0.5;
+                    for (int i = 0; i < 5; i++) {
+                      s += a * eNoise(p);
+                      p = p * 2.03 + vec3(1.7, 9.2, 3.1);
+                      a *= 0.5;
+                    }
+                    return s;
+                  }
+                  // the cloud fraction at UV at the weather's time T (0..1 over the five days)
+                  float eCover(sampler2D tex, vec2 uv, float t) {
+                    vec4 top = texture(tex, vec2(uv.x, 0.5 * uv.y));
+                    vec4 bot = texture(tex, vec2(uv.x, 0.5 + 0.5 * uv.y));
+                    float k = floor(t * 5.0);
+                    float w = fract(t * 5.0);
+                    w = w * w * (3.0 - 2.0 * w);
+                    float now = k < 0.5 ? top.r : k < 1.5 ? top.g : k < 2.5 ? top.b : k < 3.5 ? bot.r : bot.g;
+                    float next = k < 0.5 ? top.g : k < 1.5 ? top.b : k < 2.5 ? bot.r : k < 3.5 ? bot.g : top.r;
+                    return mix(now, next, w);
+                  }
+                  vec3 eSphere(vec2 uv) {
+                    float lon = (uv.x - 0.5) * 6.2831853;
+                    float lat = (0.5 - uv.y) * 3.1415927;
+                    return vec3(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
+                  }
               - at: "//VTK::TCoord::Impl"
                 code: |
                   //VTK::TCoord::Impl
                     {
                       if (!gl_FrontFacing) discard;
-                      vec3 eN = normalize(normalVCVSOutput);
-                      float eNL = dot(eN, -lightDirectionVC0);
-                      vec3 eCol = ambientColor + diffuseColor * max(eNL, 0.0) * lightColor0;
-                      fragOutput0 = vec4(eCol, tcolor.r * opacity);
+                      float eT = fract(diffuseColor.g);
+                      float eC = eCover(actortexture, tcoordVCVSOutput, eT);
+                      float eL = texture(actortexture, vec2(tcoordVCVSOutput.x, 0.5 + 0.5 * tcoordVCVSOutput.y)).b;
+                      vec3 eP = eSphere(tcoordVCVSOutput);
+                      float eA = eT * 6.2831853;
+                      vec3 eW = vec3(cos(eA), sin(eA), 0.0) * 0.8;
+                      float eD = eFbm(eP * 13.0 + eW + vec3(0.0, 0.0, 2.0 * eC));
+                      // the 2002 map's clouds, thickened or thinned by the day's cover, and the
+                      // noise growing and breaking them as the weather turns
+                      float eV = eL * (0.45 + 1.1 * eC) + 0.42 * (eD - 0.5) * (0.4 + eC);
+                      float eAlpha = 0.95 * smoothstep(0.22, 0.62, eV);
+                      vec3 eNrm = normalize(normalVCVSOutput);
+                      float eNL = dot(eNrm, -lightDirectionVC0);
+                      vec3 eCol = vec3(0.04) + max(eNL, 0.0) * lightColor0;
+                      fragOutput0 = vec4(eCol, eAlpha * opacity);
+                    }
+        - node: clouds_high
+          source: { asset: sphere }
+          transform: { scale: 1.012 }
+          casts_shadow: false
+          material:
+            texture: earth/textures/clouds.jpg
+            color: [1, 0, 1]
+            ambient: 0.04
+            diffuse: 1.0
+            opacity: { bind: fx.clouds, default: 0 }
+          # Cirrus: thin streaks along the parallels, high above the weather and faster than it,
+          # where the cover is high.
+          shader:
+            fragment:
+              - at: "//VTK::Normal::Dec"
+                code: *cloud_noise
+              - at: "//VTK::TCoord::Impl"
+                code: |
+                  //VTK::TCoord::Impl
+                    {
+                      if (!gl_FrontFacing) discard;
+                      float eT = fract(diffuseColor.g);
+                      float eC = eCover(actortexture, tcoordVCVSOutput, eT);
+                      vec3 eP = eSphere(tcoordVCVSOutput);
+                      float eA = eT * 6.2831853;
+                      vec3 eQ = vec3(eP.x * 3.0, eP.y * 3.0, eP.z * 26.0) + vec3(cos(eA), sin(eA), 0.0) * 1.3;
+                      float eS = smoothstep(0.55, 0.82, eFbm(eQ));
+                      float eAlpha = eS * 0.32 * smoothstep(0.35, 0.9, eC);
+                      vec3 eNrm = normalize(normalVCVSOutput);
+                      float eNL = dot(eNrm, -lightDirectionVC0);
+                      vec3 eCol = vec3(0.05) + max(eNL, 0.0) * lightColor0;
+                      fragOutput0 = vec4(eCol, eAlpha * opacity);
                     }
         - node: glow
           source: { asset: sphere }

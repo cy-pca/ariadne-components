@@ -21,20 +21,24 @@ tests/, ci/        the tests and what CI runs them with
 
 ## earth
 
-A turning globe under a sun: NASA's Blue Marble, the sun glinting on the oceans, the cities'
-lights on the night side, a cloud layer drifting a little faster than the ground, the glow of the
-atmosphere round the limb, and stars. It is TX.WTF's old WebGL page background
-(cy-pca/txwtf-spa `web/js/backgrounds/earth.js`, three.js) as an Ariadne component, and it runs
-both ways: as the main screen (the full-window main view behind every window) and in a viewer
-window.
+The earth and the moon under the sun, where they are now: NASA's Blue Marble, lit for the date
+and the UTC time (the sub-solar point and the season's tilt from a low-precision solar
+ephemeris), the sun glinting on the oceans, the relief bump-mapped, the cities' lights on the
+night side, two layers of evolving clouds, the glow of the atmosphere round the limb, the sun in
+the sky, and the moon where a lunar ephemeris puts it, in its phase, its shadow falling on the
+earth when it hides the sun. It began as TX.WTF's old WebGL page background (cy-pca/txwtf-spa
+`web/js/backgrounds/earth.js`, three.js), and it runs both ways: as the main screen (the
+full-window main view behind every window) and in a viewer window.
 
 | The main screen (`bin/earth`) | In the Ariadne shell's viewer window | The shell's main screen |
 |---|---|---|
 | ![](docs/img/earth-main-screen.jpg) | ![](docs/img/earth-shell-window.jpg) | ![](docs/img/earth-shell-main-screen.jpg) |
 | **A host's background** (`load:` with `view: main`, `--framing right`) | **arigl-web**, in a browser | **arigl --terminal** (half-blocks) |
 | ![](docs/img/earth-host-background.jpg) | ![](docs/img/earth-web.jpg) | ![](docs/img/earth-arigl-terminal.jpg) |
-| **ari** (FTXUI, no GL): the main window | **ari** (tvision): its window | |
-| ![](docs/img/earth-ari-main-window.jpg) | ![](docs/img/earth-ari-tvision-window.jpg) | |
+| **Sunrise** (`--framing sunrise`): the sun past the limb, the cities' lights | **The 2026-08-12 eclipse**: the moon's shadow over the North Atlantic | **The moon** (`--framing system`), where it is, in its phase |
+| ![](docs/img/earth-sunrise.jpg) | ![](docs/img/earth-eclipse.jpg) | ![](docs/img/earth-system.jpg) |
+| **ari** (FTXUI, no GL): the main window | **ari** (tvision): its window | **Close** (`--framing close`), the SPA's satellite view |
+| ![](docs/img/earth-ari-main-window.jpg) | ![](docs/img/earth-ari-tvision-window.jpg) | ![](docs/img/earth-close.jpg) |
 
 | | |
 |---|---|
@@ -84,14 +88,16 @@ Given on the command line (or a `load:`'s `argv:`), and live afterwards under `e
 
 | Option | What | Default |
 |---|---|---|
-| `--spin S` | seconds a turn; 0 holds it; 86164 turns it in step with the earth | 120 (the SPA's) |
-| `--clouds`, `--no-clouds` | the cloud layer | on |
+| `--time T` | the moment shown, seconds since 1970 UTC | now |
+| `--spin S` | seconds a turn: 86400 is real time; 120 the SPA's spin (the clock then runs 720 times as fast, the sun and the moon with it); 0 holds it | 86400 |
+| `--clouds`, `--no-clouds` | the cloud layers | on |
+| `--weather S` | seconds a day of the clouds' weather takes; 0 holds it | 60 |
 | `--glow`, `--no-glow` | the atmosphere's glow | on |
-| `--sun DEG` | where the sun is, degrees to the left of the view: 0 lights the whole face, 90 puts the terminator down the middle, 180 shows the night side | 55 |
+| `--moon`, `--no-moon` | the moon | on |
+| `--moon-distance D` | the moon's distance as drawn, earth radii, or `true` (about 60; then it is seldom in view). Its shadow always comes from the real distances | 10 |
+| `--sun DEG` | where the camera is: the angle at the earth from the sun round to it. 0 lights the whole face, 90 puts the terminator down the middle, 180 looks at the night side | 30 |
 | `--size X` | the globe's size | 1 |
-| `--framing F` | `center`, `right` or `left` (beside text, for a background), `close` (near the surface, as the SPA's satellite view) | `center` |
-| `--tilt DEG` | the axis's tilt toward the viewer | 23.4 |
-| `--start DEG` | the turn it starts at | from the UTC time of day, as the SPA |
+| `--framing F` | `center`; `right` or `left` (beside text, for a background); `close` (near the surface, as the SPA's satellite view); `sunrise` (from the night side, the sun coming up past the limb); `system` (back far enough to see the moon go round) | `center` |
 | `--view V` | `window` or `main`: where a shell or host shows it as it opens (`main` asks for the main view, `request.main_view`) | `window` |
 
 ### Hosts
@@ -100,7 +106,7 @@ Given on the command line (or a `load:`'s `argv:`), and live afterwards under `e
 |---|---|
 | `arigl` (a window), arigl-web | the scene, with its shaders (glint, night lights, clouds, glow) |
 | `arigl --terminal` | the same scene, rendered offscreen and drawn behind the widgets: half-blocks, or a kitty or Sixel terminal's real pixels |
-| `ari` (FTXUI, tvision): no GL | the globe pre-rendered from the same scene (`components/earth/frames/`, 24 frames a turn), turning frame by frame: in its window, or, from `apps/earth/main.ari`, as the main window's picture. In a terminal shell, *Set as the main window's picture* asks to make it the shell's |
+| `ari` (FTXUI, tvision): no GL | the globe pre-rendered from the same scene for each hour of a day (`components/earth/frames/`), the hour's frame shown: in its window, or, from `apps/earth/main.ari`, as the main window's picture. In a terminal shell, *Set as the main window's picture* asks to make it the shell's |
 | a scene host that runs no document shaders | the day map with plain lighting; the clouds and glow are left out |
 
 `requires:` names what it needs: `gl.scene` and `gl.scene.shaders` (both optional, so `ari`
@@ -109,30 +115,58 @@ granted by a shell or a host that wants to let it ask).
 
 ### How it is drawn
 
-- **One sphere mesh** (`components/earth/sphere.ply`, `tools/make_sphere.py`): libcvc's
-  `source: { sphere: }` has no texture coordinates, so the globe, the clouds, the glow and the
-  sky are this UV sphere, scaled (one `assets:` entry, shared).
+- **One sphere mesh** (`components/earth/sphere.ply`, `tools/make_sphere.py`). libcvc's
+  `source: { sphere: }` has no texture coordinates, so every round thing is this UV sphere,
+  scaled: the globe, the clouds, the glow, the moon, the sun, the shadow's shell and the sky.
+- **The sun stands still.** It is the scene's one light, and a disc with a glare round it.
+  - Each tick a program works out where the sun and the moon are for the moment shown, using the
+    Astronomical Almanac's low-precision formulas (the sun to about 0.01°, the moon to about 0.3°).
+  - It then tilts the earth's axis toward the sun by the declination and turns the earth so the
+    sub-solar meridian faces it. Everything is written as node `matrix` keys, because the DSL
+    has no `atan2` or `asin` yet.
+  - `--sun` and `--framing` move the camera, not the sun.
 - **The globe's texture is an atlas** (`components/earth/textures/earth_atlas.jpg`,
-  `tools/make_textures.py`): the day map in its top two thirds, and below it the ocean mask (red)
-  and the city lights (green). The material's `uv:` maps the mesh onto the day map, so a host that
-  runs no shaders draws the plain globe. The shader (a `shader: fragment:` splice after VTK's
-  texture step) reads the bottom third for the sun's glint, kept to the water, and the night
-  lights, and lights the surface itself. It is written against the names both of VTK's polydata
-  mappers have by then (the desktop's and WebGL2's low-memory one), which the tests check with
-  `CVCGL_LOWMEM_MAPPER=force`.
-- **The clouds** are a sphere 0.6% larger, its texture's brightness its opacity, turning 1.15
-  times as fast as the ground. **The glow** is a sphere 6% larger, brightest just outside the limb.
-- **The turning** is two looping `animations:` (`spin`, `drift`), their speed set from `--spin`.
-- **The sun** stands still and the camera goes round it: `--sun` places the camera, once the
-  scene has framed it, for the main view (`viewers.main.camera`) and arigl --terminal's view
-  (`viewers.terminal.camera`).
+  `tools/make_textures.py`).
+  - The day map fills its top two thirds. Below it are the ocean mask (red), the city lights
+    (green) and the land's height (blue).
+  - The material's `uv:` maps the mesh onto the day map, so a host that runs no shaders draws
+    the plain globe.
+  - The shader is a `shader: fragment:` splice after VTK's texture step. It reads the bottom
+    third: it bump-maps the height, keeps the sun's glint to the water, and lights the night
+    side's cities.
+  - The splice uses only names both of VTK's polydata mappers have by then (the desktop's and
+    WebGL2's low-memory one), which the tests check with `CVCGL_LOWMEM_MAPPER=force`.
+- **The clouds** are two shells, 0.6% and 1.2% above the ground, drifting east over it.
+  - The low one takes its texture from NASA's 2002 cloud map. It is thickened or thinned by five
+    days of MODIS daily cloud fraction (from GIBS, smoothed to the weather's scale), cross-fading
+    from day to day, with fractal noise that forms and breaks the clouds as it goes.
+  - The high one is thin cirrus along the parallels.
+  - Shaders get no clock, so an animation of the shells' colour carries the weather's time.
+- **The moon** is the LRO colour map, bump-mapped from LOLA's heights. Its near side faces the
+  earth, and the same sun lights it, so it shows its phase.
+- **Its shadow** is a shell round the earth.
+  - Its matrix points at the moon, and its bound opacity carries the moon's real distance: the two
+    inputs a shader can be given.
+  - Each point darkens by the share of the sun's disc the moon hides from it. That gives the
+    penumbra, and the umbra's dark spot in a total eclipse; at 2026-08-12 17:46 UTC it lies over
+    Iceland.
+- **The glow** is a sphere 6% larger, brightest just outside the limb.
+
+### Offline, and fresher clouds
+
+Everything the earth draws ships with it: the textures in this repository and its cvcpkg package,
+and their NASA sources in the `nasa-earth-imagery` package. A native host with no network draws it
+all, the clouds from the last cloud maps packaged. Newer daily maps come by remaking the textures
+from a newer `nasa-earth-imagery` (`tools/make_textures.py`).
 
 ### Assets
 
-NASA imagery (Blue Marble Next Generation, The Blue Marble 2002 clouds, Black Marble 2016),
-credited in [`components/earth/NOTICE.md`](components/earth/NOTICE.md) with each source file's
-URL and checksum. `tools/make_textures.py` remakes the textures from those files, and
-`tools/render-frames.sh` the terminal frames from the scene. The SPA's own textures had no licence
+NASA imagery (Blue Marble Next Generation, The Blue Marble 2002 clouds, Black Marble 2016, GEBCO's
+relief as NASA's Earth Observatory draws it, MODIS daily cloud fraction from GIBS, the CGI Moon
+Kit), credited in [`components/earth/NOTICE.md`](components/earth/NOTICE.md) with each source
+file's URL and checksum. `tools/make_textures.py` remakes the textures from those files (the `nasa-earth-imagery` cvcpkg
+package's `share/nasa-earth-imagery`), and `tools/render-frames.sh` the terminal frames from the
+scene. The SPA's own textures had no licence
 and are not used.
 
 ## Packaging

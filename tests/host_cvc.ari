@@ -9,7 +9,7 @@ root:
   - load: cvc://components/ariadne-components/earth_view.ari
     as: earth
     view: main
-    argv: [--start, "0", --spin, "0", --framing, right]
+    argv: [--time, "1797638400", --spin, "0", --weather, "0", --framing, right]
 windows:
   - window: Installed
     pos: [40, 60]
