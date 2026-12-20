@@ -1,0 +1,130 @@
+name: ci
+
+# The components' tests, on every push to main and every pull request (as cy-pca/nicotina's):
+#
+#   tests      tests/run.sh: the earth in every host it runs in: arigl in a window (Xvfb, Mesa's
+#              software GL) as the main view, through WebGL2's low-memory mapper, as the app's
+#              main screen, in libcvc's Ariadne shell (its viewer window and its main screen) and
+#              with --terminal; ari with FTXUI and tvision (the pre-rendered globe); bin/earth.
+#              Every snapshot is a PNG, checked for a lit globe under a dark sky and kept as the
+#              artifact `screenshots`.
+#   web        tests/web.sh: the earth as a web page (arigl-web from cvcpkg.org, the page staged beside
+#              the documents by web/stage.sh) in headless Chromium, its WebGL2 on SwiftShader: the
+#              document set fetched, no page error, the globe drawn (the picture checked and kept).
+#   packages   the ariadne-components recipe (recipes/), built from this checkout into a prefix
+#              beside the packaged hosts and packed, then used as an installed host uses it
+#              (ci/check-packages.sh): the earth by cvc://components/ariadne-components/..., with no
+#              --component-path, and the installed app and its launcher.
+#
+# Both run the ari and arigl packages from cvcpkg.org (ci/install-hosts.sh), as a person installs
+# them: the components target the stock, packaged hosts, never a libcvc build.
+#
+# GitHub-hosted runners only: this repository is public, and a pull request's workflows must never
+# reach the self-hosted runners on catx-03.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-cvcpkg
+      - name: Install ari and arigl (cvcpkg)
+        run: bash ci/install-hosts.sh ~/ac-ci
+      - name: Xvfb and Mesa
+        run: bash ci/test-env.sh ~/ac-ci
+      - name: Pillow and NumPy (the screenshots' checks)
+        run: python3 -m pip install --quiet pillow numpy
+      - name: tests/run.sh
+        env:
+          EARTH_TEST_OUT: ${{ runner.temp }}/out
+        run: ARI=~/ac-ci/deps/bin/ari ARIGL=~/ac-ci/deps/bin/arigl bash tests/run.sh
+      - name: Keep the screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-cvcpkg
+      - name: Install ari and arigl (cvcpkg)
+        run: bash ci/install-hosts.sh ~/ac-ci
+      - name: Xvfb and Mesa
+        run: bash ci/test-env.sh ~/ac-ci
+      - name: Pillow and NumPy (the screenshots' checks)
+        run: python3 -m pip install --quiet pillow numpy
+      # The recipe as cvcpkg builds it, from this checkout (source: vendored), into the hosts'
+      # prefix; and packed on its own (cvcpkg pack builds it in isolation), which checks its
+      # package.files against what its build installs.
+      - name: Build and pack the recipe
+        run: |
+          set -euo pipefail
+          cvcpkg build ariadne-components --local --platform any --prefix ~/ac-ci/deps
+          cvcpkg pack ariadne-components --recipes-dir recipes --no-default-recipes --platform any \
+            --output-dir "$RUNNER_TEMP/dist"
+          ls -l "$RUNNER_TEMP/dist"
+      - name: ci/check-packages.sh
+        env:
+          EARTH_TEST_OUT: ${{ runner.temp }}/out
+        run: bash ci/check-packages.sh ~/ac-ci/deps
+      - name: Keep the outputs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages-outputs
+          path: ${{ runner.temp }}/out
+          retention-days: 7
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-cvcpkg
+      # The browser is cvcpkg's too, as cy-pca/nicotina's web job has it: Playwright (its Node
+      # package, on cvcpkg's nodejs22) and the headless Chromium it launches (156; arigl-web needs
+      # JSPI, 137+). Chromium loads the system's NSS, GBM and X11 client libraries, which the
+      # runner has.
+      - name: Install arigl-web and Playwright's headless Chromium (cvcpkg)
+        run: |
+          set -euo pipefail
+          cvcpkg install arigl-web --platform wasm --no-deps --prefix ~/ac-web
+          cvcpkg install playwright playwright-chromium-headless-shell --prefix ~/ac-pw \
+            --config release --link shared --no-fallback-to-source
+          shell=(~/ac-pw/share/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell)
+          if ldd "${shell[@]}" | grep 'not found'; then
+            echo "::error::the runner lacks a library cvcpkg's headless Chromium needs" >&2
+            exit 1
+          fi
+      - name: Pillow and NumPy (the screenshot's checks)
+        run: python3 -m pip install --quiet pillow numpy
+      - name: tests/web.sh
+        env:
+          EARTH_TEST_OUT: ${{ runner.temp }}/out
+        run: bash tests/web.sh ~/ac-web/share/arigl-web ~/ac-pw
+      - name: Keep the screenshot
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-screenshot
+          path: ${{ runner.temp }}/out
+          retention-days: 14

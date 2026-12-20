@@ -1,0 +1,7 @@
+*.sh text eol=lf
+*.py text eol=lf
+bin/earth text eol=lf
+*.ari text eol=lf
+*.ply binary
+*.jpg binary
+*.png binary

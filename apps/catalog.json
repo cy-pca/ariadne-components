@@ -1,0 +1,3 @@
+{"demos": [
+  {"slug": "earth", "title": "Earth", "desc": "The earth, a turning globe under a sun: in a window, or as the main screen (Show in the main view)", "doc": "../components/earth_view.ari"}
+]}

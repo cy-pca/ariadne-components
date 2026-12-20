@@ -1,0 +1,80 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/transfix/libcvc/master/src/cvc/ariadne/schema/ari.v1.schema.json
+#
+# apps/earth/main.ari: the earth app, on its own: the globe (components/earth_view.ari) as the main
+# screen, with a menu that moves it into a viewer window and back.
+#
+#   arigl apps/earth/main.ari [earth_view.ari's options...]     # bin/earth runs this
+#   arigl --terminal apps/earth/main.ari                         # the scene behind the widgets
+#   ari run apps/earth/main.ari                                  # no GL: the pre-rendered globe,
+#                                                                # turning, as the main window
+#
+# Its command line goes to the globe as the globe's own (`--spin 240 --framing right`, ...;
+# `arigl apps/earth/main.ari -- --help` lists them). In the Ariadne shell, open
+# components/earth_view.ari itself (apps/catalog.json does): the shell puts a document's own scene
+# in its main view, and this one's is its mount's.
+#
+# How: a mounts: slot with one entry, written by init:, so the entry carries this document's argv;
+# front: names the application in the main view, and the entry's view: main puts it there as it
+# opens. Its windows (Earth controls) are in the Windows menu. On a host with no scene the main
+# window shows the globe's current frame, a picture, instead.
+
+meta:
+  name: Earth
+  min_libcvc: "4.0.21"
+  description: The earth, a turning globe under a sun, as the main screen or in a viewer window.
+
+requires:
+  - name: gl.scene
+    optional: true
+
+init: |
+  (begin
+    (state-set "app.apps.globe.uri" "../../components/earth_view.ari")
+    (state-set "app.apps.globe.catalog" "1")
+    (state-set "app.apps.globe.grants" "request.main_view request.main_window")
+    (state-set "app.apps.globe.view" (if (has? "gl.scene") "main" "window"))
+    ; this document's command line, for the globe
+    (set k 0)
+    (for a (state-data-get "argv")
+      (state-set (string.join (list "app.apps.globe.argv." (str k)) "") a)
+      (set k (+ k 1)))
+    (state-set "app.has_scene" (if (has? "gl.scene") "1" "0")))
+
+# Without a scene (ari), the main window shows the globe's frame; the globe keeps its own window
+# closed, as this shows the globe already.
+on_tick: |
+  (if (= (state-get "app.has_scene") "0")
+    (begin
+      (set frame (state-get "includes.globe.term.frame"))
+      (if (is-null frame) #f
+        (begin
+          (state-set "app.main_window.show" "image")
+          (state-set "app.main_window.image.fit" "contain")
+          (state-set "app.main_window.image.src"
+                     (string.join (list "file://../../components/earth/frames/earth_" frame ".jpg") ""))
+          (state-set "includes.globe.tree.earth_terminal.open" "0"))))
+    #f)
+
+main_window:
+  bind: app.main_window
+  show: scene
+  color: "#000000"
+  override: always               # the globe may take the main view: it's what this app is
+
+front: app.front
+
+root:
+  - mounts: app.apps
+
+menubar:
+  - menu: View
+    items:
+      - menu_item: Show as the main screen
+        enabled_when: (= (state-get "app.has_scene") "1")
+        on: (app-view "globe" "main")
+      - menu_item: Show in a window
+        enabled_when: (= (state-get "app.has_scene") "1")
+        on: (app-view "globe" "window")
+      - separator
+      - menu_item: Quit
+        on: quit

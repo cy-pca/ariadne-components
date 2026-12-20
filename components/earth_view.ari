@@ -1,0 +1,388 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/transfix/libcvc/master/src/cvc/ariadne/schema/ari.v1.schema.json
+#
+# earth_view.ari: the earth, a turning globe under a sun, for a main view or a viewer window.
+#
+# A port of TX.WTF's old WebGL page background (cy-pca/txwtf-spa web/js/backgrounds/earth.js):
+# NASA's Blue Marble on a globe, the sun glinting on the oceans, a cloud layer drifting a little
+# faster than the ground, a blue glow round the limb, a starfield, and the globe turning once in
+# two minutes from where the UTC time of day puts it. The night side shows the cities' lights.
+#
+# One document, used four ways:
+#
+#   arigl components/earth_view.ari                  # alone: the globe is the main view
+#   arigl --shell apps/catalog.json                  # in the Ariadne shell: Apps > Earth opens it
+#                                                    # in its window; its menu's "Show in the main
+#                                                    # view" makes it the shell's main screen
+#   - load: cvc://components/ariadne-components/earth_view.ari   # in another document: in a
+#     as: earth                                      # window of its own, or with `view: main` (and
+#     view: main                                     # a top-level `front:` key) behind every window
+#     argv: [--framing, right, --spin, "240"]
+#   ari run components/earth_view.ari                # a terminal (no GL): a pre-rendered globe in
+#                                                    # half-blocks, or real pixels on kitty/Sixel
+#
+# Its arguments (`--name value` on the command line, or a load:'s `argv:`) set where it starts;
+# the same settings are live under `earth.*` (the Controls window, its settings page in the
+# shell's Settings, or a program's state-set):
+#
+#   --spin S       seconds a turn (120, as the SPA); 0 holds it still; 86164 turns it in step
+#                  with the real earth
+#   --clouds/--no-clouds, --glow/--no-glow
+#   --sun DEG      where the sun is, in degrees to the left of the view (55): 0 lights the whole
+#                  face, 90 puts the terminator down the middle, 180 shows the night side
+#   --size X       the globe's size, 1 the default
+#   --framing F    center, right or left (the globe to one side, for a background with text
+#                  beside it), or close (near the surface, as the SPA's satellite view)
+#   --tilt DEG     the axis's tilt toward the viewer (23.4)
+#   --start DEG    the turn it starts at, in degrees (default: from the UTC time of day)
+#   --view V       window or main: where a shell or a host shows it as it opens (main asks
+#                  for the main view: request.main_view)
+#
+# How it draws (README.md, "earth"): libcvc's sphere primitive has no texture coordinates, so
+# the globe, its clouds, its glow and the sky are one UV sphere mesh (earth/sphere.ply). The
+# globe's texture is an atlas (earth/textures/earth_atlas.jpg): the day map on top, and below it
+# the ocean mask and the city lights, which the globe's shader reads for the glint and the night
+# side. A host without the document's shaders (gl.scene.shaders) draws the day map with plain
+# lighting and leaves the clouds and glow out. Assets and their credits: earth/NOTICE.md.
+
+meta:
+  name: Earth
+  min_libcvc: "4.0.21"
+  description: The earth, a turning globe under a sun, for a main view or a viewer window.
+
+requires:
+  - name: gl.scene                  # the globe; without it, the pre-rendered globe (below)
+    optional: true
+  - name: gl.scene.shaders          # the glint, the night lights, the clouds and the glow
+    optional: true
+  - name: request.main_view         # --view main asks for the main view
+    optional: true
+  - name: request.main_window       # in a terminal shell: "Set as the main window's picture"
+    optional: true
+
+args:
+  spin: {type: float, default: 120, help: "seconds a turn (0 holds it still)"}
+  clouds: {type: bool, default: true, help: the cloud layer}
+  glow: {type: bool, default: true, help: the glow round the limb}
+  sun: {type: float, default: 55, help: "the sun, in degrees to the left of the view"}
+  size: {type: float, default: 1, help: "the globe's size (1)"}
+  framing: {type: string, default: center, help: "center, right, left or close"}
+  tilt: {type: float, default: 23.4, help: "the axis's tilt toward the viewer, degrees"}
+  start: {type: float, help: "the turn it starts at, degrees (default: the UTC time of day)"}
+  view: {type: string, default: window, help: "window or main, where a host first shows it"}
+
+state:
+  earth.ticks: "0"
+  fx.clouds: "0"                    # the cloud layer's opacity (0 hides it)
+  fx.glow: "0"                      # the glow's (0 hides it)
+  fx.applied: ""                    # the settings last applied, as one string
+  fx.camera: ""                     # the camera pose last applied
+  term.frame: "0"                   # the terminal globe's frame
+
+functions: |
+  ; The settings as one string: on_tick applies them again only when it changes.
+  (defun earth-signature ()
+    (string.join (list (state-get "earth.spin") (state-get "earth.clouds") (state-get "earth.glow")
+                       (state-get "earth.size") (state-get "earth.tilt") (state-get "earth.paused"))
+                 " "))
+  (defun earth-camera-signature ()
+    (string.join (list (state-get "earth.sun") (state-get "earth.framing")) " "))
+  ; The turn the globe starts at, in degrees: --start, else where the UTC time of day puts the
+  ; sub-solar longitude, facing the sun (the SPA's "noon UTC faces Greenwich", with the sun where
+  ; it is here: at -145 degrees from +x, longitude 0 on the mesh's +x).
+  (defun earth-start-turn ()
+    (set given (state-get "args.start"))
+    (if (and given (not (= given "")))
+      (float given)
+      (+ -145.0 (* (- (/ (% (time-now) 86400.0) 3600.0) 12.0) 15.0))))
+  ; Seconds into the 120 s turn animations for a turn in degrees.
+  (defun earth-turn-time (deg)
+    (* 120.0 (/ (- deg (* 360.0 (math.floor (/ deg 360.0)))) 360.0)))
+  ; The globe's settings, written where the scene reads them.
+  (defun earth-apply ()
+    (set spin (float (state-get "earth.spin")))
+    (set shaders (has? "gl.scene.shaders"))
+    (set size (str (float (state-get "earth.size"))))
+    (set tilt (str (float (state-get "earth.tilt"))))
+    (if (or (= (state-get "earth.paused") "1") (<= spin 0.0))
+      (begin
+        (state-set "animations.spin.playing" "0")
+        (state-set "animations.drift.playing" "0"))
+      (begin
+        (state-set "animations.spin.speed" (str (/ 120.0 spin)))
+        (state-set "animations.drift.speed" (str (* 1.15 (/ 120.0 spin))))
+        (state-set "animations.spin.playing" "1")
+        (state-set "animations.drift.playing" "1")))
+    (state-set "fx.clouds" (if (and shaders (= (state-get "earth.clouds") "1")) "0.85" "0"))
+    (state-set "fx.glow" (if (and shaders (= (state-get "earth.glow") "1")) "0.99" "0"))
+    (state-set "graphics.root.children.earth.scale" (string.join (list size size size) ","))
+    (state-set "graphics.root.children.earth.rotation" (string.join (list tilt "0" "0") ","))
+    (state-set "fx.applied" (earth-signature)))
+  ; The camera for the sun's angle and the framing. The sun stands still (azimuth -55: at -145
+  ; degrees from +x, as an orbit camera counts), and the camera goes round to put it where it is
+  ; asked for. Written once the scene has framed its camera (on_tick, below), for the main view
+  ; and for arigl --terminal's scene, whose camera is viewers.terminal (it reads no cameras:).
+  ; FAR scales the distance, for a camera with another field of view.
+  (defun earth-camera-at (view far sun framing)
+    (set close (= framing "close"))
+    (set az (+ -145.0 sun))
+    (set a (* (/ (math.pi) 180.0) az))
+    (set side (if (= framing "right") -1.25 (if (= framing "left") 1.25 0.0)))
+    (set cam (string.join (list "viewers." view ".camera.") ""))
+    (state-set (string.join (list cam "mode") "") "0")
+    (state-set (string.join (list cam "orbit.azimuth") "") (str az))
+    (state-set (string.join (list cam "orbit.elevation") "") (if close "4" "8"))
+    (state-set (string.join (list cam "orbit.distance") "") (str (* far (if close 1.32 3.45))))
+    ; the target moves sideways in the view, along the camera's right: (-sin a, cos a)
+    (state-set (string.join (list cam "orbit.center.x") "") (str (* side (- 0.0 (math.sin a)))))
+    (state-set (string.join (list cam "orbit.center.y") "") (str (* side (math.cos a))))
+    (state-set (string.join (list cam "orbit.center.z") "") (if close "0.55" "0")))
+  (defun earth-camera ()
+    (set sun (float (state-get "earth.sun")))
+    (set framing (state-get "earth.framing"))
+    (earth-camera-at "main" 1.0 sun framing)
+    ; the terminal's camera has a 30 degree field of view, not the main camera's 45
+    (earth-camera-at "terminal" 1.55 sun framing)
+    (state-set "fx.camera" (earth-camera-signature)))
+
+init: |
+  (begin
+    (state-set "earth.spin" (state-get "args.spin"))
+    (state-set "earth.clouds" (if (= (state-get "args.clouds") "true") "1" "0"))
+    (state-set "earth.glow" (if (= (state-get "args.glow") "true") "1" "0"))
+    (state-set "earth.sun" (state-get "args.sun"))
+    (state-set "earth.size" (state-get "args.size"))
+    (state-set "earth.framing" (state-get "args.framing"))
+    (state-set "earth.tilt" (state-get "args.tilt"))
+    (state-set "earth.paused" "0")
+    (state-set "earth.start_time" (str (earth-turn-time (earth-start-turn))))
+    (state-set "earth.has_scene" (if (has? "gl.scene") "1" "0"))
+    (state-set "tree.earth_controls.open" "0")
+    (earth-apply))
+
+on_tick: |
+  (begin
+    (state-set "earth.ticks" (str (+ (int (state-get "earth.ticks")) 1)))
+    (if (not (= (state-get "fx.applied") (earth-signature))) (earth-apply) #f)
+    ; the scene sets its animations to their start as it is realized, after init: so the
+    ; starting turn goes on at the second tick
+    (if (= (int (state-get "earth.ticks")) 2)
+      (begin
+        (state-set "animations.spin.time" (state-get "earth.start_time"))
+        (state-set "animations.drift.time" (state-get "earth.start_time")))
+      #f)
+    ; the scene frames its camera as a view first draws it; the pose goes on after that, and
+    ; again whenever the sun or the framing changes
+    (if (and (>= (int (state-get "earth.ticks")) 3)
+             (not (= (state-get "fx.camera") (earth-camera-signature))))
+      (earth-camera) #f)
+    (if (and (= (int (state-get "earth.ticks")) 2) (= (state-get "args.view") "main")
+             (has? "request.main_view"))
+      (app-request-view "main") #f)
+    ; the terminal's globe: 24 frames a turn, 5 s each at the default spin
+    (if (= (state-get "earth.has_scene") "0")
+      (if (and (> (float (state-get "earth.spin")) 0.0) (not (= (state-get "earth.paused") "1")))
+        ; frame k is the turn k * 15 degrees; the start turn is earth.start_time * 3 degrees
+        (state-set "term.frame"
+                   (str (% (int (math.floor (+ (/ (* 24.0 (time-now)) (float (state-get "earth.spin")))
+                                               (/ (float (state-get "earth.start_time")) 5.0))))
+                           24)))
+        #f)
+      #f))
+
+units:
+  earth_controls:
+    type: group
+    children:
+      - checkbox: Clouds
+        bind: earth.clouds
+      - checkbox: Glow
+        bind: earth.glow
+      - checkbox: Paused
+        bind: earth.paused
+      - slider_float: Seconds a turn
+        bind: earth.spin
+        lo: 0
+        hi: 600
+        fmt: "%.0f s"
+      - slider_float: Sun
+        bind: earth.sun
+        lo: 0
+        hi: 180
+        fmt: "%.0f deg"
+        tooltip: "where the sun is: 0 behind you, 90 to the left, 180 behind the globe"
+      - slider_float: Size
+        bind: earth.size
+        lo: 0.3
+        hi: 2.5
+        fmt: "%.2f"
+      - slider_float: Tilt
+        bind: earth.tilt
+        lo: -90
+        hi: 90
+        fmt: "%.1f deg"
+      - combo: Framing
+        bind: earth.framing
+        options: [center, right, left, close]
+
+contributes:
+  settings:
+    - page: Globe
+      children:
+        - include: earth_controls
+
+windows:
+  # The globe's controls, closed at first: Windows > Earth controls opens it.
+  - window: Earth controls
+    id: earth_controls
+    visible_when: (has? "gl.scene")
+    pos: [24, 48]
+    children:
+      - include: earth_controls
+  # A terminal without GL: the globe, pre-rendered from this scene (tools/render-frames.sh), in
+  # half-blocks or a kitty/Sixel terminal's real pixels, turning a frame each 1/24 of a turn.
+  - window: Earth
+    id: earth_terminal
+    visible_when: (not (has? "gl.scene"))
+    children:
+      - image: Earth
+        bind: (string.join (list "file://earth/frames/earth_" (state-get "term.frame") ".jpg") "")
+        size: [400, 400]
+        fit: contain
+      - text: "The globe turns a frame every 1/24 of a turn. arigl draws it live."
+      - button: Set as the main window's picture
+        visible_when: (has? "request.main_window")
+        on: |
+          (app-set-main-window
+            (dict "show" "image" "image.src" "earth/frames/earth_0.jpg" "image.fit" "contain"
+                  "color" "#000000"))
+
+assets:
+  sphere: { source: { file: earth/sphere.ply } }
+
+scene:
+  chrome: false
+  background: [0, 0, 0]
+  cameras:
+    # where the main view starts, before on_tick puts the camera where the settings say
+    - camera: main
+      position: [0, -3.42, 0.5]
+      target: [0, 0, 0]
+      fov: 45
+  lights:
+    # the sun, 55 degrees to the left of the starting view and 20 above it; the night side
+    # gets the material's ambient alone. The globe's shader reads this light (light 0).
+    - light: sun
+      kind: directional
+      azimuth: -55
+      elevation: 20
+      intensity: 1.0
+      color: [1.0, 0.98, 0.94]
+  animations:
+    # a turn in 120 s; on_tick sets the speed from earth.spin, and init the starting turn
+    - animation: spin
+      loop: true
+      tracks:
+        - { node: globe, key: rotation, keys: [[0, [0, 0, 0]], [120, [0, 0, 360]]] }
+    - animation: drift
+      loop: true
+      tracks:
+        - { node: clouds, key: rotation, keys: [[0, [0, 0, 0]], [120, [0, 0, 360]]] }
+  nodes:
+    - node: sky
+      source: { asset: sphere }
+      transform: { scale: 40 }
+      casts_shadow: false
+      material:
+        texture: earth/textures/stars.jpg
+        opaque: true
+        color: [1, 1, 1]
+        ambient: 1.0
+        diffuse: 0.0
+    - node: earth
+      type: group
+      transform: { rotation: [23.4, 0, 0] }
+      children:
+        - node: globe
+          source: { asset: sphere }
+          casts_shadow: false
+          material:
+            texture: earth/textures/earth_atlas.jpg
+            uv: { scale: [1, 0.6666667], offset: [0, 0.3333333] }   # the day map, the top 2/3
+            opaque: true
+            color: [1, 1, 1]
+            ambient: 0.06            # the night side
+            diffuse: 1.0
+            specular: 0.55           # the glint on water: its strength ...
+            specular_power: 28       # ... and its size (higher is smaller)
+          # Phong lighting of its own, after the texture: the ocean mask (the atlas's surface
+          # data, red) keeps the glint to the water, and the city lights (green) glow where the
+          # sun has set. Written against what both of VTK's polydata mappers declare by then
+          # (the desktop's and WebGL2's low-memory one): fragOutput0, tcolor, normalVCVSOutput,
+          # vertexVC, lightDirectionVC0, lightColor0 and the material's colours.
+          shader:
+            fragment:
+              - at: "//VTK::TCoord::Impl"
+                code: |
+                  //VTK::TCoord::Impl
+                    {
+                      vec2 eAuxUV = vec2(tcoordVCVSOutput.x, (tcoordVCVSOutput.y - 0.3333333) * 0.5);
+                      vec4 eSurf = texture(actortexture, eAuxUV);
+                      vec3 eN = normalize(normalVCVSOutput);
+                      vec3 eL = -lightDirectionVC0;
+                      vec3 eV = normalize(-vertexVC.xyz);
+                      float eNL = dot(eN, eL);
+                      float eDay = smoothstep(-0.10, 0.15, eNL);
+                      vec3 eH = normalize(eL + eV);
+                      float eGlint = pow(max(dot(eN, eH), 0.0), specularPower) * eSurf.r * step(0.0, eNL);
+                      vec3 eCol = tcolor.rgb * (ambientColor + diffuseColor * max(eNL, 0.0) * lightColor0)
+                                + specularColor * eGlint * lightColor0
+                                + 0.9 * eSurf.g * (1.0 - eDay) * vec3(1.0, 0.78, 0.52);
+                      fragOutput0 = vec4(eCol, 1.0);
+                    }
+        - node: clouds
+          source: { asset: sphere }
+          transform: { scale: 1.006 }
+          casts_shadow: false
+          material:
+            texture: earth/textures/clouds.jpg
+            color: [1, 1, 1]
+            ambient: 0.04
+            diffuse: 1.0
+            opacity: { bind: fx.clouds, default: 0 }
+          # white clouds, as opaque as the map is bright, lit by the sun; the far side left out
+          shader:
+            fragment:
+              - at: "//VTK::TCoord::Impl"
+                code: |
+                  //VTK::TCoord::Impl
+                    {
+                      if (!gl_FrontFacing) discard;
+                      vec3 eN = normalize(normalVCVSOutput);
+                      float eNL = dot(eN, -lightDirectionVC0);
+                      vec3 eCol = ambientColor + diffuseColor * max(eNL, 0.0) * lightColor0;
+                      fragOutput0 = vec4(eCol, tcolor.r * opacity);
+                    }
+        - node: glow
+          source: { asset: sphere }
+          transform: { scale: 1.06 }
+          casts_shadow: false
+          material:
+            color: [0.58, 0.81, 0.94]   # the SPA's 0x93cfef
+            opacity: { bind: fx.glow, default: 0 }
+          # the atmosphere: brightest just outside the limb, fading out to the shell's edge and
+          # quickly in over the globe, brighter on the day side (the SPA's additive Fresnel glow)
+          shader:
+            fragment:
+              - at: "//VTK::TCoord::Impl"
+                code: |
+                  //VTK::TCoord::Impl
+                    {
+                      if (!gl_FrontFacing) discard;
+                      vec3 eN = normalize(normalVCVSOutput);
+                      vec3 eV = normalize(-vertexVC.xyz);
+                      float eX = max(dot(eN, eV), 0.0);
+                      float eLimb = 0.3233;   // sqrt(1 - 1/1.06^2): the globe's edge
+                      float eA = eX < eLimb ? pow(eX / eLimb, 2.2) : exp(-(eX - eLimb) * 9.0);
+                      float eLit = 0.35 + 0.65 * smoothstep(-0.3, 0.4, dot(eN, -lightDirectionVC0));
+                      fragOutput0 = vec4(diffuseColor * eLit, eA * 0.75 * opacity);
+                    }
