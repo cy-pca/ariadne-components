@@ -310,4 +310,5 @@ cvcpkg.org, under Xvfb, and keeps the pictures as the `screenshots` artifact.
 ## License
 
 MIT, see [LICENSE](LICENSE). Bundled assets (textures and the like) carry their own
-notices next to them; only assets with a clear licence go in.
+notices next to them; only assets with a clear licence go in. The site's CyberPC Angel logo and
+mark are CyberPC Angel, LLC's, not MIT ([site/img/NOTICE.md](site/img/NOTICE.md)).

@@ -53,9 +53,22 @@ strong { color: var(--bright); font-weight: 700; }
 
 /* the masthead */
 .mast { text-align: center; padding: 34px 0 10px; }
+.logo { display: inline-block; }
+.logo:hover { text-shadow: none; }
+.logo img {
+  width: min(340px, 78vw); height: auto; display: block;
+  animation: logoGlow 6s ease-in-out infinite;
+}
+@keyframes logoGlow {
+  0%, 100% { filter: drop-shadow(0 0 14px rgba(255, 0, 255, 0.85)); }
+  50% { filter: drop-shadow(0 0 16px rgba(0, 255, 255, 0.85)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .logo img { animation: none; filter: drop-shadow(0 0 14px rgba(255, 0, 255, 0.85)); }
+}
 .h1 {
   font-family: var(--term); font-weight: 400; line-height: 1;
-  font-size: clamp(40px, 8vw, 74px); margin: 0 0 10px; color: var(--phos);
+  font-size: clamp(40px, 8vw, 74px); margin: 22px 0 10px; color: var(--phos);
   text-shadow: 0 0 4px rgba(200, 200, 255, 0.9), 0 0 16px rgba(120, 120, 255, 0.55);
   overflow-wrap: anywhere;
 }
@@ -174,6 +187,10 @@ pre code { background: none; border: none; padding: 0; color: inherit; overflow-
 .site-foot {
   margin-top: 64px; padding-top: 18px; padding-bottom: 56px; color: var(--dim); font-size: 15px;
   border-top: 1px solid var(--border);
+  display: flex; align-items: flex-start; gap: 14px;
 }
+.site-foot img { flex: none; width: 40px; height: 40px; margin-top: 2px;
+  filter: drop-shadow(0 0 8px rgba(255, 0, 255, 0.6)); }
+.site-foot .col { flex: 1 1 auto; min-width: 0; }
 .site-foot p { margin: 0 0 8px; }
 .site-foot a { color: var(--phos); }

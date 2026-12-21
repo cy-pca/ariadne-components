@@ -9,7 +9,8 @@ same release (the Pages workflow takes it from that release's tag). OUT gets:
 
     index.html, style.css   the gallery: each component of site/components.json with its pictures,
                             how to use it, its options, and links to its live demos
-    img/                    the pictures the gallery shows, from docs/img
+    img/                    the pictures the gallery shows, from docs/img, and CyberPC Angel's
+                            logo and mark, from site/img (not MIT: site/img/NOTICE.md)
     web/                    arigl-web's page and modules (arigl and ari), once
     files/                  the documents: apps/, components/ and shell.ari
     shell/                  the Ariadne shell on apps/catalog.json, every component one of its
@@ -151,10 +152,12 @@ def render(site):
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="{esc(FONTS)}">
 <link rel="stylesheet" href="style.css">
+<link rel="icon" type="image/png" href="img/cyberpcangel-mark.png">
 </head>
 <body>
 <nav class="topbar" aria-label="Where this is"><a href="https://cyberpcangel.com/">cyberpcangel.com</a><span class="sep">/</span><span>graphics</span><span class="sep">/</span><span class="here">{esc(name)}</span></nav>
 <header class="mast wrap">
+<a class="logo" href="https://cyberpcangel.com/" title="CyberPC Angel, LLC"><img src="img/cyberpcangel-logo.png" alt="CyberPC Angel, LLC" width="371" height="88"></a>
 <h1 class="h1">Ariadne <span class="dot">&middot;</span> components</h1>
 <p class="tag">{esc(site["tagline"])}, running in your browser in
 <a href="https://github.com/transfix/libcvc">libcvc</a>'s Ariadne shell, from CyberPC&nbsp;Angel.</p>
@@ -175,12 +178,16 @@ download about 60 MB the first time.</p>
 {body}
 </main>
 <footer class="wrap site-foot">
+<img src="img/cyberpcangel-mark.png" alt="" width="40" height="40">
+<div class="col">
 <p>From <a href="https://cyberpcangel.com/">CyberPC&nbsp;Angel,&nbsp;LLC</a> (<a href="https://github.com/{esc(org)}">{esc(org)}</a>):
 <a href="{esc(repo)}">{esc(repo.removeprefix("https://"))}</a>, MIT licensed. Built on
 <a href="https://github.com/transfix/libcvc">libcvc</a>, packages by <a href="https://cvcpkg.org">cvcpkg</a>.
 More in the browser: <a href="https://cyberpcangel.com/cvcgl/">cvcGL &middot; WebAssembly examples</a>.</p>
 <p>The earth's imagery is NASA's (Blue Marble, Black Marble, MODIS via GIBS, the CGI Moon Kit) and
-NOAA's (ETOPO 2022); NASA and NOAA do not endorse this project.</p>
+NOAA's (ETOPO 2022); NASA and NOAA do not endorse this project. The CyberPC Angel logo and mark are CyberPC Angel,
+LLC's, not under the MIT licence.</p>
+</div>
 </footer>
 </body>
 </html>
@@ -251,6 +258,9 @@ def main():
         if not os.path.isfile(src):
             sys.exit(f"build: {rel} is not in docs/")
         shutil.copy2(src, os.path.join(out, rel))
+    for name in os.listdir(os.path.join(HERE, "img")):  # CyberPC Angel's logo and mark
+        if name.endswith(".png"):
+            shutil.copy2(os.path.join(HERE, "img", name), os.path.join(out, "img", name))
     shutil.copy2(os.path.join(HERE, "style.css"), os.path.join(out, "style.css"))
     with open(os.path.join(out, "index.html"), "w", encoding="utf-8") as f:
         f.write(render(site))
