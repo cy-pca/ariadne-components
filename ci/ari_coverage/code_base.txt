@@ -1,0 +1,19 @@
+# The .ari code base ariadne-components measures: which documents count toward its document
+# coverage figure (the ari-coverage job in .github/workflows/ci.yml, libcvc's reusable
+# ari-coverage.yml). The format is libcvc's tools/ari_coverage/code_base.txt:
+#
+#   gate    <area> <glob>   the area's files count toward the gated figure
+#   report  <area> <glob>   the area's files are reported, not gated
+#   exclude <glob>          no area takes these
+#
+# Globs are relative to the repository root: `**` is any number of directories, `*` and `?`
+# match within a name. A file goes to the first area that matches it, unless an exclude does.
+
+# Test documents and fixtures are test code (tests/host_cvc.ari).
+exclude tests/**
+
+# The components other documents mount (cvc://components/ariadne-components/...).
+gate    components  components/**/*.ari
+
+# The applications (apps/earth/main.ari).
+gate    apps        apps/**/*.ari
