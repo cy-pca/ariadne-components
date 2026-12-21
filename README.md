@@ -31,7 +31,7 @@ and the UTC time (the sub-solar point and the season's tilt from a low-precision
 ephemeris), the sun glinting on the oceans, the land's relief and the sea floor's from NOAA's
 ETOPO 2022, the cities' lights on the night side, two layers of evolving clouds (today's, from
 NASA GIBS, where the network reaches it), the glow of the atmosphere round the limb, the sun in
-the sky, and the moon where a lunar ephemeris puts it, in its phase, its shadow falling on the
+the sky, and the moon where a lunar series puts it (Meeus's, about 10″), in its phase, its shadow falling on the
 earth when it hides the sun. It can be zoomed in on, low over a place. It began as TX.WTF's old
 WebGL page background (cy-pca/txwtf-spa
 `web/js/backgrounds/earth.js`, three.js), and it runs both ways: as the main screen (the
@@ -42,10 +42,12 @@ full-window main view behind every window) and in a viewer window.
 | ![](docs/img/earth-main-screen.jpg) | ![](docs/img/earth-shell-window.jpg) | ![](docs/img/earth-shell-main-screen.jpg) |
 | **A host's background** (`load:` with `view: main`, `--framing right`) | **arigl-web**, in a browser | **arigl --terminal** (half-blocks) |
 | ![](docs/img/earth-host-background.jpg) | ![](docs/img/earth-web.jpg) | ![](docs/img/earth-arigl-terminal.jpg) |
-| **Sunrise** (`--framing sunrise`): the sun past the limb, the cities' lights | **The 2026-08-12 eclipse**: the moon's shadow over the North Atlantic | **The moon** (`--framing system`), where it is, in its phase |
+| **Sunrise** (`--framing sunrise`): the sun past the limb, the cities' lights | **The 2026-08-12 eclipse**: the moon's shadow over the North Atlantic | **The moon** (`--framing system --moon-distance 10`): drawn close, in its phase |
 | ![](docs/img/earth-sunrise.jpg) | ![](docs/img/earth-eclipse.jpg) | ![](docs/img/earth-system.jpg) |
 | **ari** (FTXUI, no GL): the main window | **ari** (tvision): its window | **Close** (`--framing close`), the SPA's satellite view |
 | ![](docs/img/earth-ari-main-window.jpg) | ![](docs/img/earth-ari-tvision-window.jpg) | ![](docs/img/earth-close.jpg) |
+| **The 2028-12-31 lunar eclipse** (`--framing moon`): the moon in the earth's shadow | **The sea floor** (`--sea floor --grid --no-clouds`): the water taken away | |
+| ![](docs/img/earth-lunar-eclipse.jpg) | ![](docs/img/earth-sea-floor.jpg) | |
 | **Zoomed** (`--framing zoom --place -40,172 --altitude 2500`): New Zealand, its shelves and the trenches to its north-east | **Japan** (`--place 37,142 --altitude 2500`): its relief and the Japan Trench | **The same view before ETOPO**: the GEBCO bump map's steps |
 | ![](docs/img/earth-zoom.jpg) | ![](docs/img/earth-zoom-japan.jpg) | ![](docs/img/earth-zoom-before.jpg) |
 
@@ -105,13 +107,34 @@ Given on the command line (or a `load:`'s `argv:`), and live afterwards under `e
 | `--weather S` | seconds a day of the clouds' weather takes; 0 holds it | 60 |
 | `--live-clouds`, `--no-live-clouds` | today's clouds from NASA GIBS, where the host's network reaches `https://gibs.earthdata.nasa.gov` (and has `raster-paint`, after libcvc 4.0.21); else the packaged days | on |
 | `--glow`, `--no-glow` | the atmosphere's glow | on |
+| `--sea S` | `ocean`, the water's surface; or `floor`, the water taken away: the sea floor at its depth, coloured by it (teal shelves, blue slopes, the abyssal plains deep blue, the trenches violet) | `ocean` |
+| `--relief X` | how many times the shading exaggerates the land's relief (the sea floor's a third of it; 0 shades it flat). The ground's shape is true scale either way | 18 |
+| `--grid`, `--no-grid` | lines of latitude and longitude: every 30° from afar, then 10, 5, 1 and 0.5 as the camera comes closer, a pixel wide; the equator and the prime meridian stronger | off |
 | `--moon`, `--no-moon` | the moon | on |
-| `--moon-distance D` | the moon's distance as drawn, earth radii, or `true` (about 60; then it is seldom in view). Its shadow always comes from the real distances | 10 |
+| `--moon-distance D` | the moon's distance as drawn: `true`, where it is (56 to 64 earth radii) at its real size, so it is seldom in view; or a number of earth radii, drawn that close and 1.8 times its size (`10` keeps it in view). Its shadow always comes from the real distances | `true` |
 | `--sun DEG` | where the camera is: the angle at the earth from the sun round to it. 0 lights the whole face, 90 puts the terminator down the middle, 180 looks at the night side | 30 |
 | `--size X` | the globe's size | 1 |
-| `--framing F` | `center`; `right` or `left` (beside text, for a background); `close` (near the surface, as the SPA's satellite view); `sunrise` (from the night side, the sun coming up past the limb); `system` (back far enough to see the moon go round); `zoom` (low over a place, looking north across it) | `center` |
+| `--framing F` | `center`; `right` or `left` (beside text, for a background); `close` (near the surface, as the SPA's satellite view); `sunrise` (from the night side, the sun coming up past the limb); `system` (back far enough to see the moon go round); `zoom` (low over a place, looking north across it); `moon` (the moon from the earth's side, as an eclipse of it is seen from the ground) | `center` |
 | `--place LAT,LON` | `zoom`: the place, in degrees, south and west negative. It turns with the earth and the camera follows it. Without it, the point that faces the camera at the `--sun` angle, with the ground turning under it | the point facing the camera |
 | `--altitude KM` | `zoom`: the camera's height over the place. The mouse wheel changes it after that | 1500 |
+
+**Eclipses.** The controls' *Eclipses* list sets the scrubber to five hours round an eclipse,
+centred on its greatest, and the view to see it in: the total solar eclipses of 2026-08-12,
+2027-08-02 and 2028-07-22, the annular one of 2027-02-06, and the lunar eclipses of 2026-03-03,
+2028-12-31, 2029-06-26 and 2029-12-20 (total) and 2028-07-06 (partial), seen in the `moon`
+framing. Their times come from this component's own ephemeris (`tools/eclipses.py` finds them),
+within a minute or so of the published ones, so each shadow is where the scene draws it:
+
+```sh
+bin/earth -- --from "2028-12-31 14:21" --to "2028-12-31 19:21" --framing moon --spin 600
+python3 tools/eclipses.py 2027 2031      # the eclipses by this ephemeris, solar and lunar
+```
+
+The mouse wheel's zoom is logarithmic over the ground: each notch takes a tenth off the camera's
+height above the ellipsoid, wherever the orbit's centre is, and the drag turns the view by less the
+lower the camera is, so the ground under the mouse keeps pace.
+| `--from T1`, `--to T2` | a span of time to scrub through, `"YYYY-MM-DD HH:MM"` UTC: the clock runs from T1 to T2 at `--spin`'s rate and round again, and the controls' *Time* slider moves it. The controls' *Eclipses* list sets the span round an eclipse to come (below) | none |
+| `--at F` | with `--from` and `--to`: how far along the span it starts, 0 to 1 | 0.5 |
 | `--view V` | `window` or `main`: where a shell or host shows it as it opens (`main` asks for the main view, `request.main_view`) | `window` |
 
 ### Hosts
@@ -129,12 +152,23 @@ granted by a shell or a host that wants to let it ask).
 
 ### How it is drawn
 
-- **One sphere mesh** (`components/earth/sphere.ply`, `tools/make_sphere.py`). libcvc's
-  `source: { sphere: }` has no texture coordinates, so every round thing is this UV sphere,
-  scaled: the globe, the clouds, the glow, the moon, the sun, the shadow's shell and the sky.
+- **Two meshes** (`tools/make_sphere.py`). libcvc's `source: { sphere: }` has no texture
+  coordinates, so every round thing is a mesh of its own:
+  - **The WGS 84 ellipsoid** (`components/earth/globe.ply`, `--wgs84`, a point every 2°): the
+    globe and the low clouds, which are its mesh scaled and so keep their height between its
+    points; and `shell.ply`, every 3.75°, for the cirrus. Its points are at their geodetic
+    latitudes (every map the earth wears is gridded by them), its normals the ellipsoid's. The
+    scene's unit of length is its equatorial radius, 6378.137 km; the polar radius is 6356.752 km.
+  - **A UV sphere** (`components/earth/sphere.ply`): the moon, the sun, the sky, the glow and the
+    shadow's shell.
+  - The meshes are as coarse as reads well: a browser without a GPU (headless Chromium's
+    SwiftShader, which CI draws with) pays for every vertex.
 - **The sun stands still.** It is the scene's one light, and a disc with a glare round it.
-  - Each tick a program works out where the sun and the moon are for the moment shown, using the
-    Astronomical Almanac's low-precision formulas (the sun to about 0.01°, the moon to about 0.3°).
+  - Each tick a program works out where the sun and the moon are for the moment shown: the sun by
+    the Astronomical Almanac's low-precision formulas (about 0.01°), the moon by Meeus's
+    *Astronomical Algorithms*, chapter 47 (the ELP-2000/82 series cut to its 60 largest terms in
+    longitude, distance and latitude: about 10″; the tables are checked against his example 47.a
+    by `tools/eclipses.py --check`). It is worked out again once the moment has moved 30 s.
   - It then tilts the earth's axis toward the sun by the declination and turns the earth so the
     sub-solar meridian faces it. Everything is written as node `matrix` keys, because the DSL
     has no `atan2` or `asin` yet.
@@ -150,7 +184,11 @@ granted by a shell or a host that wants to let it ask).
     and lights the night side's cities.
   - The splice uses only names both of VTK's polydata mappers have by then (the desktop's and
     WebGL2's low-memory one), which the tests check with `CVCGL_LOWMEM_MAPPER=force`.
-- **The clouds** are two shells, 0.6% and 1.2% above the ground, drifting east over it.
+- **The clouds** are two shells, about 2.5 km and 10 km above the ellipsoid (the cirrus the
+  higher), drifting east over it; the high ground stands up through the low one.
+  - **Their relief**: the density is taken as a height and bump-maps the cloud tops (its slope
+    from the pixel's neighbours), so the thick of a cloud stands up, lit on its sunward side and
+    shaded on the other. It fades close up, where the cover is the 2002 map's texels magnified.
   - The low one takes its texture from NASA's 2002 cloud map. It is thickened or thinned by five
     days of MODIS daily cloud fraction (from GIBS, smoothed to the weather's scale), cross-fading
     from day to day, with fractal noise that forms and breaks the clouds as it goes.
@@ -158,7 +196,8 @@ granted by a shell or a host that wants to let it ask).
   - Shaders get no clock, so an animation of the shells' colour carries the weather's time.
 - **Today's clouds** take the low shell's place where the host's network reaches GIBS.
   - They are a third shell, wearing a raster the document paints (a live texture,
-    `material: { texture: { stream } }`).
+    `material: { texture: { stream } }`). They turn with the ground, so a cloud stays where it was
+    seen, and the noise's detail forms and fades in place with the weather's clock.
   - A program `on_tick` spawns keeps it, so the tick never waits on the network. Each round it
     fetches GIBS's maps of MODIS (Aqua) cloud fraction for the day before yesterday, yesterday
     and today (UTC), with `http-get`. It paints them in that order with `raster-paint`, each over
@@ -170,8 +209,16 @@ granted by a shell or a host that wants to let it ask).
   - Its shader turns GIBS's colours back into the cover: the colour map is 101 colours in 16
     runs, decoded texel by texel (`texelFetch`) before any filtering. The gaps between swaths
     are filled from beside them, and the same noise gives the cover its thick and thin.
-- **The moon** is the LRO colour map, bump-mapped from LOLA's heights. Its near side faces the
-  earth, and the same sun lights it, so it shows its phase.
+- **The moon** is the LRO colour map, bump-mapped from LOLA's heights, at its real size (1737.4
+  km) and distance by default. Its near side faces the earth, and the same sun lights it, so it
+  shows its phase.
+  - **The earth's shadow on it** is worked out per point, as the moon's on the earth is: the share
+    of the sun's disc the earth (2% larger for its air) hides from the point, at the moon's real
+    distance, however near the moon is drawn. That is the penumbra's dimming, and in the umbra the
+    dim copper of the sunsets round the earth's limb. The real distance rides the moon's colour
+    (a paused animation, `moon_d`, seeked each tick), since a shader gets no uniforms.
+- **The sun** is 350 units out, past the moon (so the moon can cover it), its disc its real size
+  (0.2666° across the radius), with a glare round it. The stars are a sphere 400 units out.
 - **Its shadow** is a shell round the earth.
   - Its matrix points at the moon, and its bound opacity carries the moon's real distance: the two
     inputs a shader can be given.
@@ -182,7 +229,19 @@ granted by a shell or a host that wants to let it ask).
 - **The relief** is NOAA's ETOPO 2022 (60 arc-seconds), in the atlas's blue channel: the land's
   height and the sea floor's depth, signed and square-root companded so the plains and the shelves
   keep their detail.
-  - The shader bump-maps the land, its relief exaggerated about 18 times. Its slope is taken from
+  - **The ground is shaped by it**: the globe's vertex shader (a `shader: vertex:` splice after
+    VTK's position step) raises each point to its land's height along the ellipsoid's normal, at
+    true scale (Everest is 0.14% of the radius), with the sea's surface over the water. The mesh
+    has a point every 2°, so the shape is the broad one; the detail is the bump map's, and nearer
+    the ground #7's tiers'.
+  - **The sea floor** (`--sea floor`) is the same globe a second time (`globe_floor`, shown in
+    the first one's place): the same splices with `E_FLOOR` defined, so the vertex shader puts the
+    floor at its depth and the fragment shader colours it by its depth, the water taken away.
+  - **The look's parameters** ride the globe's colour, since a shader gets no uniforms of its own:
+    a paused animation, `look`, sets its green to the relief shading's exaggeration over 40 and
+    its blue to the grid on or off; the lighting uses the colour's red alone.
+  - The fragment shader bump-maps the land, its relief exaggerated 18 times by default
+    (`--relief`), so it shows from orbit. Its slope is taken from
     four taps a texel apart, not from screen derivatives, so a close view is smooth rather than
     faceted texel by texel.
   - The water stays flat for the glint. The sea is lighter over the shelves and darker over the

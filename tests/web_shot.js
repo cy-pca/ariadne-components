@@ -32,8 +32,8 @@ const { chromium } = require(path.join(prefix, 'lib', 'node_modules', 'playwrigh
   page.on('pageerror', (e) => lines.push(`[pageerror] ${e.message}`));
   await page.goto(url);
   await page.waitForTimeout(1000 * Number(seconds || 30));
-  // a software-rendered frame of the whole scene takes seconds on a small runner
-  await page.screenshot({ path: png, timeout: 240000 });
+  // a software-rendered frame of the whole scene takes seconds here and minutes on a small runner
+  await page.screenshot({ path: png, timeout: 480000 });
   process.stdout.write(`chromium ${browser.version()}\n`);
   for (const l of lines) process.stdout.write(l + '\n');
   await browser.close();
