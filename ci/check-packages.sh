@@ -65,7 +65,7 @@ check_not "packages: ... with no file it can't find" "$out/pkg-host.log" "not fo
 COLORTERM=truecolor TERM=xterm-256color "$ARI" snapshot --ansi --graphics color --width 80 --height 32 \
   --settle 4 "$repo/tests/host_cvc.ari" >"$out/pkg-ari.txt" 2>"$out/pkg-ari.log"
 python3 -P "$repo/tests/ansi2png.py" "$out/pkg-ari.txt" "$out/pkg-ari.png" ${font:+--font "$font"}
-check "packages: ari: the installed component's terminal window" "$out/pkg-ari.txt" "arigl draws it live"
+check "packages: ari: the installed component's terminal window" "$out/pkg-ari.txt" "pre-rendered"
 check_png "packages: ari: ... its pre-rendered globe found" "$out/pkg-ari.png" --min-earth 0.04 --max-corner -1
 
 # 4. the installed app
