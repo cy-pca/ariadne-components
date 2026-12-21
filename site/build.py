@@ -75,6 +75,14 @@ def pointed_pages(web):
 def write_page(out, name, index, ari, config):
     d = os.path.join(out, name)
     os.makedirs(d, exist_ok=True)
+    # The terminal page draws pictures in real pixels (iTerm2 inline images, which xterm.js's image
+    # addon shows), as ari only does when its flags ask; arigl refuses --graphics without
+    # --terminal, so the terminal page gets its own copy of the config, inline, ahead of its script
+    # (ari-web.js takes window.ARIADNE_CONFIG over the file).
+    term = dict(config, flags=list(config.get("flags", [])) + ["--graphics", "iterm"])
+    tag = '<script src="../web/ari-web.js"'
+    inline = "<script>window.ARIADNE_CONFIG = " + json.dumps(term).replace("</", "<\\/") + ";</script>\n"
+    ari = ari.replace(tag, inline + tag, 1)
     for fname, text in (("index.html", index), ("ari.html", ari)):
         with open(os.path.join(d, fname), "w", encoding="utf-8") as f:
             f.write(text)
@@ -232,8 +240,13 @@ def main():
             q = posixpath.normpath(posixpath.join(app_dir, p))
             if q not in shell_preload:
                 shell_preload.append(q)
-        for flag in cfg.get("flags", []):
-            if flag not in flags or not flag.startswith("--"):
+        given = cfg.get("flags", [])
+        for i, flag in enumerate(given):
+            if i > 0 and given[i - 1] == "--component-path":
+                # a search directory relative to the app's directory, again relative to the
+                # shell's (files/)
+                flags.append(posixpath.normpath(posixpath.join(app_dir, flag)))
+            elif flag not in flags or not flag.startswith("--") or flag == "--component-path":
                 flags.append(flag)
     # the shell's Settings window, which opens on a first run, starts closed here, and its main
     # window is a gradient, not arigl's stage of grid and axes: a visitor comes for the components
@@ -246,6 +259,16 @@ def main():
         "args": ["--catalog", site["shell"]["catalog"]],
         "preload": shell_preload,
     })
+
+    # The cvc:// copies the pages' preloads name (files/cvc/components/ariadne-components/...,
+    # which a config's --component-path searches): a mounted component's terminal frames,
+    # copied from components/.
+    cvc = "cvc/components/ariadne-components/"
+    for rel in shell_preload:
+        if rel.startswith(cvc):
+            dst = os.path.join(files, rel)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy2(os.path.join(ROOT, "components", rel[len(cvc):]), dst)
 
     # the gallery
     os.makedirs(os.path.join(out, "img"))
