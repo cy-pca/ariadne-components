@@ -1,0 +1,89 @@
+name: publish
+
+# The ariadne-components package on cvcpkg.org, under the cy-pca organisation (cvcpkg install
+# ariadne-components). Manual dispatch only: bump the recipe's upstream_version or cvc_revision
+# (recipes/ariadne-components/recipe.yaml), merge, then run it from main.
+#
+#   pack     cvcpkg pack, as ci.yml's packages job does: the recipe built from this checkout
+#            (source: vendored) in isolation, platform any, noarch
+#   check    the packed archive installed beside the packaged hosts and run by ci/check-packages.sh
+#            (the cvc:// host, the terminal globe, the launcher, the installed app)
+#   publish  the archive to https://cvcpkg.org under cy-pca, and the recipe's metadata after it
+#            (cvcpkg recipe push: the package page and its dependencies; an upsert)
+#
+# The token is the cy-pca organisation's CVCPKG_PUBLISHER_TOKEN secret, as cy-pca/graphics-assets'
+# publish uses. GitHub-hosted runners only: this repository is public. With "dry run" ticked it
+# packs and checks, and keeps the archive as an artifact, but publishes nothing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Pack and check only; publish nothing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-cvcpkg
+      - name: Pack the recipe
+        run: |
+          set -euo pipefail
+          cvcpkg pack ariadne-components --recipes-dir recipes --no-default-recipes --platform any \
+            --output-dir "$RUNNER_TEMP/dist"
+          ls -l "$RUNNER_TEMP/dist"
+          for f in "$RUNNER_TEMP"/dist/*.tar.gz; do
+            case "$(basename "$f")" in
+              ariadne-components-*-any-noarch-*) ;;
+              *) echo "::error::$(basename "$f") is not ariadne-components any/noarch; publishing nothing"; exit 1 ;;
+            esac
+          done
+      - name: Install ari and arigl (cvcpkg), then the packed archive beside them
+        run: |
+          set -euo pipefail
+          bash ci/install-hosts.sh ~/ac-pub
+          # the archive is the prefix's own layout (bin/, share/), as cvcpkg install unpacks it
+          for f in "$RUNNER_TEMP"/dist/*.tar.gz; do tar -xzf "$f" -C ~/ac-pub/deps; done
+          [ -f ~/ac-pub/deps/share/ariadne-components/apps/earth/main.ari ] ||
+            { echo "::error::the archive has no share/ariadne-components/apps/earth/main.ari"; exit 1; }
+      - name: Xvfb and Mesa
+        run: bash ci/test-env.sh ~/ac-pub
+      - name: Pillow and NumPy (the screenshots' checks)
+        run: python3 -m pip install --quiet pillow numpy
+      - name: ci/check-packages.sh, on the packed archive
+        env:
+          EARTH_TEST_OUT: ${{ runner.temp }}/out
+        run: bash ci/check-packages.sh ~/ac-pub/deps
+      - name: Publish to cvcpkg.org (cy-pca)
+        if: ${{ !inputs.dry_run }}
+        env:
+          CVCPKG_TOKEN: ${{ secrets.CVCPKG_PUBLISHER_TOKEN }}
+        run: |
+          set -euo pipefail
+          [ -n "${CVCPKG_TOKEN:-}" ] || { echo "::error::no CVCPKG_PUBLISHER_TOKEN for this repository"; exit 1; }
+          for f in "$RUNNER_TEMP"/dist/*.tar.gz; do
+            echo "=== publish $(basename "$f") ==="
+            cvcpkg publish "$f" --server https://cvcpkg.org --org cy-pca
+          done
+          cvcpkg recipe push ariadne-components --recipes-dir recipes --no-default-recipes \
+            --server https://cvcpkg.org --org cy-pca
+      - name: Keep the archive and the checks' outputs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ariadne-components-package
+          path: |
+            ${{ runner.temp }}/dist/*.tar.gz
+            ${{ runner.temp }}/out
+          retention-days: 14
