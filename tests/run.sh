@@ -25,12 +25,25 @@
 #     window, and as the shell's main screen;
 #  5. arigl --terminal: the live scene behind the widgets, in half-blocks, and zoomed;
 #  6. ari, FTXUI and tvision: the pre-rendered globe, in a window and as the main window;
-#  7. bin/earth --dry-run: the host it picks and what it passes (GIBS allowed, or no network).
+#  7. bin/earth --dry-run: the host it picks and what it passes (GIBS allowed, or no network);
+#  8. arigl test: the documents' own tests: blocks (the component's and the app's), and the
+#     component's again against GIBS's stand-in where the host can paint today's clouds.
+#
+# With CVC_ARI_COVERAGE=DIR every host run writes its document coverage there (libcvc's
+# docs/ARIADNE.md 13, "Document coverage"), which CI's ari-coverage job reports over
+# ci/ari_coverage/code_base.txt. What a run of a copy of a document records (the stand-in's, and
+# 8's) is put back on the document it copies, line for line.
 set -uo pipefail
 
 # shellcheck source=tests/lib.sh
 . "$(dirname "$0")/lib.sh"
 cd "$root"
+
+# Document coverage (above): the directory made, and named absolutely for every host run.
+if [ -n "${CVC_ARI_COVERAGE:-}" ]; then
+  mkdir -p "$CVC_ARI_COVERAGE" && CVC_ARI_COVERAGE=$(cd "$CVC_ARI_COVERAGE" && pwd -P)
+  export CVC_ARI_COVERAGE
+fi
 
 comp=components/earth_view.ari
 app=apps/earth/main.ari
@@ -398,5 +411,65 @@ check "bin/earth: no display, arigl --terminal" "$out/launcher-term.txt" "'run' 
 EARTH_ARIGL=$ARIGL DISPLAY=:0 bin/earth --dry-run --shell >"$out/launcher-shell.txt" 2>&1
 check "bin/earth --shell: the shell on the catalog, Earth open" "$out/launcher-shell.txt" \
   "shell.ari' '--catalog' '$root/apps/catalog.json' '--open' 'earth'"
+
+# --- 8. the documents' tests ------------------------------------------------------------------
+
+# Each document's tests: block (libcvc's docs/ARIADNE.md 13), in arigl test: offscreen and small
+# (llvmpipe draws every frame), the network on to an origin nothing answers, so that net and
+# http-get are there and GIBS is never asked. Not in ari test: a test run fails a document on a
+# requirement it lists as optional and the host lacks ("load warning: optional requirement gl.scene
+# ... is not available on this host"), and both list gl.scene so; the ari snapshots (6) cover the
+# hosts without GL. For the same reason an arigl without raster-paint (4.0.21) runs the
+# component's tests on a copy whose requires: leaves raster-paint out, its two lines made comments
+# so that every other line keeps its place.
+doc_test() { # doc_test NAME WHAT [arigl test flags...] DOC: its report in $out/NAME.txt
+  local name=$1 what=$2
+  shift 2
+  "$ARIGL" test --width 320 --height 240 --timeout 600 "$@" >"$out/$name.txt" 2>&1
+  echo "exit $?" >>"$out/$name.txt"
+  if grep -q '^exit 0$' "$out/$name.txt"; then
+    pass "$what $(grep -o '([0-9]* tests*, [0-9.]* s)' "$out/$name.txt" | head -1)"
+  else
+    fail "$what" "$out/$name.txt"
+  fi
+}
+tested=$comp
+if [ -z "$paint" ]; then
+  mkdir -p "$work/doc/components"
+  ln -sfn "$root/components/earth" "$work/doc/components/earth"
+  awk '/^  - name: raster-paint( |$)/ { sub(/^  - /, "  # - "); print; getline; sub(/^    optional/, "    # optional") }
+       { print }' "$comp" >"$work/doc/components/earth_view.ari"
+  tested=$work/doc/components/earth_view.ari
+fi
+doc_test doc-component "arigl test: the component's tests" --net-allow http://127.0.0.1:9 "$tested"
+doc_test doc-app "arigl test: the app's tests" "$app"
+# Against GIBS's stand-in (2), today's clouds come in, where this arigl can paint them.
+if [ -n "$paint" ]; then
+  serve_standin "$work/standin.png" "$out/doc-live-requests.txt"
+  doc_test doc-component-live "arigl test: the component's tests against GIBS's stand-in (today's clouds in)" \
+    --net-allow "http://127.0.0.1:$port" "$standin"
+  stop_standin
+  n=$(requests "$out/doc-live-requests.txt")
+  if [ "$n" -ge 3 ]; then pass "... GIBS's stand-in asked for the three days ($n requests)"
+  else fail "... GIBS's stand-in asked $n times, not for three days" "$out/doc-live-requests.txt"; fi
+else
+  skip "arigl test: the component's tests against GIBS's stand-in: this arigl has no raster-paint"
+fi
+
+# The copies' coverage, put back on the component: a shard names a document by the absolute path
+# its host loaded it from, and the copies (the stand-in's, and 8's) keep the component's lines.
+if [ -n "${CVC_ARI_COVERAGE:-}" ]; then
+  native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else (cd "$1" && pwd -P); fi; }
+  w=$(native "$work") r=$(native "$root")
+  for f in "$CVC_ARI_COVERAGE"/*.json; do
+    [ -f "$f" ] || continue
+    sed -e "s#\"$w/standin/earth_view\\.ari\"#\"$r/components/earth_view.ari\"#g" \
+        -e "s#\"$w/doc/components/earth_view\\.ari\"#\"$r/components/earth_view.ari\"#g" "$f" >"$f.tmp" &&
+      mv "$f.tmp" "$f"
+  done
+  n=$(find "$CVC_ARI_COVERAGE" -name '*.json' | wc -l | tr -d ' ')
+  if [ "$n" -gt 0 ]; then pass "document coverage: $n shards in $CVC_ARI_COVERAGE"
+  else fail "document coverage: no shard in $CVC_ARI_COVERAGE"; fi
+fi
 
 finish

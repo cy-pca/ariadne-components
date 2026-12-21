@@ -78,3 +78,49 @@ menubar:
       - separator
       - menu_item: Quit
         on: quit
+
+# The app's tests (libcvc's docs/ARIADNE.md 13), which tests/run.sh runs with `arigl test`: the
+# globe mounted from its slot, as the main screen, the View menu's moves, and the globe taking its
+# settings from here. Without a scene (ari) the main window shows the globe's frame instead;
+# tests/run.sh's ari snapshots check that, since `ari test` fails a document on a requirement it
+# lists as optional (gl.scene).
+tests:
+  mounts_the_globe: |
+    (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" v) " ")))
+    (set scene (has? "gl.scene"))
+    (is "app.apps.globe.uri" "../../components/earth_view.ari")
+    (is "app.apps.globe.catalog" "1")
+    (is "app.apps.globe.grants" "request.main_view request.main_window")
+    (is "app.apps.globe.view" (if scene "main" "window"))
+    (is "app.has_scene" (if scene "1" "0"))
+    (assert (= (length (state-data-get "argv")) 0) "a test run has no command line")
+    (assert (= (length (state-children "app.apps.globe.argv")) 0) "so the globe gets none")
+
+  the_globe_is_the_main_screen: |
+    (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" v) " ")))
+    (set n 0)
+    (while (and (< n 200) (< (int (or (state-get "includes.globe.earth.ticks") "0")) 3)) (sleep 0.05) (set n (+ n 1)))
+    (assert (>= (int (or (state-get "includes.globe.earth.ticks") "0")) 3) "the globe runs")
+    (is "app.front" "globe")
+    (is "includes.globe.ariadne.scene" "main")
+    (is "includes.globe.earth.framing" "center")
+    (is "includes.globe.earth.spin" "86400")
+    (is "includes.globe.term.frames" "cvc://components/ariadne-components/earth/frames/earth_")
+
+  the_view_menu_moves_it: |
+    (defun wait-scene (v) (set n 0) (while (and (< n 200) (not (= (state-get "includes.globe.ariadne.scene") v))) (sleep 0.05) (set n (+ n 1))))
+    (app-view "globe" "window")
+    (wait-scene "1")
+    (assert (= (state-get "includes.globe.ariadne.scene") "1") (string.join (list "in a window:" (str (state-get "includes.globe.ariadne.scene"))) " "))
+    (app-view "globe" "main")
+    (wait-scene "main")
+    (assert (= (state-get "includes.globe.ariadne.scene") "main") (string.join (list "back as the main screen:" (str (state-get "includes.globe.ariadne.scene"))) " "))
+
+  the_globe_takes_its_settings_from_here: |
+    (defun wait-camera (v) (set n 0) (while (and (< n 200) (not (= (state-get "includes.globe.fx.camera") v))) (sleep 0.05) (set n (+ n 1))))
+    (state-set "includes.globe.earth.framing" "right")
+    (wait-camera "30 right  1500")
+    (assert (= (state-get "includes.globe.fx.camera") "30 right  1500") (str (state-get "includes.globe.fx.camera")))
+    (assert (< (math.abs (- (float (state-get "includes.globe.viewers.main.camera.orbit.center.x")) -1.1328847)) 1e-6) "the globe to the right")
+    (state-set "includes.globe.earth.framing" "center")
+    (wait-camera "30 center  1500")

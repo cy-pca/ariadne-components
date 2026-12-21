@@ -7,8 +7,15 @@ name: ci
 #              main screen, in libcvc's Ariadne shell (its viewer window and its main screen) and
 #              with --terminal; ari with FTXUI and tvision (the pre-rendered globe); bin/earth.
 #              Every snapshot is a PNG, checked for a lit globe under a dark sky and kept as the
-#              artifact `screenshots`.
-#   web        tests/web.sh: the earth as a web page (arigl-web from cvcpkg.org, the page staged beside
+#              artifact `screenshots`. Then the documents' own tests: blocks (arigl test). Every
+#              host run writes an Ariadne coverage shard (CVC_ARI_COVERAGE), kept as the artifact
+#              `ari-coverage-shards`.
+#   ari-coverage
+#              libcvc's reusable document-coverage lane over those shards, gating
+#              components/**/*.ari and apps/**/*.ari (ci/ari_coverage/code_base.txt): the report
+#              in the job's log and summary and the artifact `ari-coverage-html`. Report-only (no
+#              `min:`) for now.
+#   web       tests/web.sh: the earth as a web page (arigl-web from cvcpkg.org, the page staged beside
 #              the documents by web/stage.sh) in headless Chromium, its WebGL2 on SwiftShader: the
 #              document set fetched, no page error, the globe drawn (the picture checked and kept).
 #   packages   the ariadne-components recipe (recipes/), built from this checkout into a prefix
@@ -51,6 +58,7 @@ jobs:
       - name: tests/run.sh
         env:
           EARTH_TEST_OUT: ${{ runner.temp }}/out
+          CVC_ARI_COVERAGE: ${{ runner.temp }}/aricov
         run: ARI=~/ac-ci/deps/bin/ari ARIGL=~/ac-ci/deps/bin/arigl bash tests/run.sh
       - name: Keep the screenshots
         if: ${{ !cancelled() }}
@@ -59,6 +67,25 @@ jobs:
           name: screenshots
           path: ${{ runner.temp }}/out
           retention-days: 14
+      - name: Upload the Ariadne coverage shards
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ari-coverage-shards
+          path: ${{ runner.temp }}/aricov
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Report-only: no `min:` until the figure has settled (ACV-D5: two weeks, then the measured
+  # figure less 1 pp).
+  ari-coverage:
+    needs: tests
+    if: ${{ !cancelled() }}
+    uses: transfix/libcvc/.github/workflows/ari-coverage.yml@master
+    with:
+      code-base: ci/ari_coverage/code_base.txt
+      title: ariadne-components document coverage
+      libcvc-ref: master
 
   packages:
     runs-on: ubuntu-24.04
