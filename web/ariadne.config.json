@@ -12,6 +12,8 @@
   "preload": [
     "../../components/earth_view.ari",
     "../../components/earth/sphere.ply",
+    "../../components/earth/globe.ply",
+    "../../components/earth/shell.ply",
     "../../components/earth/textures/earth_atlas.jpg",
     "../../components/earth/textures/clouds.jpg",
     "../../components/earth/textures/stars.jpg",

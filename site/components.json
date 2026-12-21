@@ -59,6 +59,30 @@
           ]
         },
         {
+          "label": "The 2028-12-31 lunar eclipse",
+          "args": [
+            "--from",
+            "2028-12-31 14:21",
+            "--to",
+            "2028-12-31 19:21",
+            "--at",
+            "0.5",
+            "--framing",
+            "moon",
+            "--spin",
+            "600"
+          ]
+        },
+        {
+          "label": "The sea floor, and the grid",
+          "args": [
+            "--sea",
+            "floor",
+            "--grid",
+            "--no-clouds"
+          ]
+        },
+        {
           "label": "The SPA's two-minute spin",
           "args": [
             "--spin",
@@ -81,8 +105,16 @@
           "caption": "2026-08-12 17:46 UTC: the moon's shadow over the North Atlantic"
         },
         {
+          "src": "img/earth-lunar-eclipse.jpg",
+          "caption": "2028-12-31 16:51 UTC: the moon in the earth's shadow, copper red (--framing moon)"
+        },
+        {
+          "src": "img/earth-sea-floor.jpg",
+          "caption": "The sea floor, the water taken away, and the grid (--sea floor --grid)"
+        },
+        {
           "src": "img/earth-system.jpg",
-          "caption": "The moon where it is, in its phase (--framing system)"
+          "caption": "The moon in its phase where the ephemeris puts it, drawn close (--framing system --moon-distance 10)"
         },
         {
           "src": "img/earth-zoom.jpg",
@@ -139,7 +171,7 @@
         ],
         [
           "--framing F",
-          "center, right, left, close, sunrise, system or zoom"
+          "center, right, left, close, sunrise, system, zoom or moon"
         ],
         [
           "--place LAT,LON / --altitude KM",
@@ -148,6 +180,18 @@
         [
           "--sun DEG",
           "where the camera is, as an angle from the sun"
+        ],
+        [
+          "--sea ocean|floor",
+          "the water's surface, or the sea floor with the water taken away"
+        ],
+        [
+          "--relief X / --grid",
+          "the relief shading's exaggeration (18); lines of latitude and longitude"
+        ],
+        [
+          "--from T1 --to T2 / --at F",
+          "a span to scrub through, YYYY-MM-DD HH:MM UTC (the controls list the eclipses to come)"
         ],
         [
           "--clouds, --live-clouds, --glow, --moon",

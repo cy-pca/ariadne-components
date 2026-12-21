@@ -107,8 +107,9 @@ sys.exit(0 if left.max() > 175 and (left > 160).mean() > 0.003 else 1)
 EOF
 if [ $? = 0 ]; then pass "arigl: --framing sunrise: the sun beside the limb ($(tail -1 "$work/sun.txt"))"
 else fail "arigl: --framing sunrise: no sun in view" "$work/sun.txt"; fi
-# the moon, drawn 10 earth radii out where the ephemeris puts it: grey, round, lit on one side
-shot earth-system -- "$comp" --time "$eclipse" --spin 0 --weather 0 --framing system
+# the moon, drawn 10 earth radii out (--moon-distance 10; by default it is where it is, a dot from
+# the system framing's 150 radii) in the ephemeris's direction: grey, round, lit on one side
+shot earth-system -- "$comp" --time "$eclipse" --spin 0 --weather 0 --framing system --moon-distance 10
 python3 -P - "$out/earth-system.png" >"$work/moon.txt" 2>&1 <<'EOF'
 import sys, numpy as np
 from PIL import Image
@@ -139,6 +140,36 @@ sys.exit(0 if e < 0.75 * n else 1)
 EOF
 if [ $? = 0 ]; then pass "arigl: the 2026-08-12 eclipse: the moon's shadow near Iceland ($(tail -1 "$work/ecl.txt"))"
 else fail "arigl: the 2026-08-12 eclipse: no shadow" "$work/ecl.txt"; fi
+# the earth's shadow on the moon: 2028-12-31's total lunar eclipse at its greatest (16:51 UTC by
+# this ephemeris, as tools/eclipses.py finds it; 16:52 published), dim and copper red, against the full moon four hours later; and the same
+# moment by the scrubber (--from, --to, --at), which the controls' Eclipses list sets
+lunar=1861894300
+shot earth-lunar -- "$comp" --time "$lunar" --spin 0 --weather 0 --framing moon
+shot earth-lunar-after -- "$comp" --time $((lunar + 4 * 3600)) --spin 0 --weather 0 --framing moon
+shot earth-lunar-scrub -- "$comp" --spin 0 --weather 0 --framing moon \
+  --from "2028-12-31 14:21" --to "2028-12-31 19:21" --at 0.5
+python3 -P - "$out/earth-lunar.png" "$out/earth-lunar-after.png" "$out/earth-lunar-scrub.png" >"$work/lunar.txt" 2>&1 <<'EOF'
+import sys, numpy as np
+from PIL import Image
+def disc(p):  # the moon's middle, where the framing puts it
+    a = np.asarray(Image.open(p).convert("RGB")).astype(float)
+    h, w, _ = a.shape
+    return a[int(0.42 * h):int(0.58 * h), int(0.45 * w):int(0.55 * w)].reshape(-1, 3).mean(axis=0)
+e, f, s = (disc(p) for p in sys.argv[1:4])
+print(f"eclipsed {e.round(1)}, four hours on {f.round(1)}, scrubbed {s.round(1)}")
+ok = e.mean() < 0.35 * f.mean() and e[0] > 1.3 * e[2] and abs(s.mean() - e.mean()) < 0.25 * e.mean() + 2
+sys.exit(0 if ok else 1)
+EOF
+if [ $? = 0 ]; then pass "arigl: 2028-12-31's lunar eclipse: the moon dim and red in the earth's shadow ($(tail -1 "$work/lunar.txt"))"
+else fail "arigl: the lunar eclipse" "$work/lunar.txt"; fi
+# the sea floor (--sea floor) and the grid (--grid) draw, the first through the low-memory
+# mapper too
+shot earth-floor -- "$comp" "${fixed[@]}" --sea floor --grid --no-clouds
+check_png "arigl: --sea floor --grid: the sea floor, coloured by its depth" "$out/earth-floor.png" \
+  --box 0.3,0.1,0.7,0.9 --min-earth 0.22
+check_not "arigl: ... with no shader error" "$out/earth-floor.log" "ERR|" "shader failed"
+shot earth-floor-lowmem CVCGL_LOWMEM_MAPPER=force -- "$comp" "${fixed[@]}" --sea floor --grid --no-clouds
+check_not "arigl: ... and through the low-memory mapper" "$out/earth-floor-lowmem.log" "ERR|" "Shader" "shader failed"
 shot earth-close -- "$comp" "${fixed[@]}" --framing close
 check_png "arigl: --framing close, the satellite's view" "$out/earth-close.png" \
   --box 0,0.3,1,1 --min-earth 0.15 --max-corner -1
