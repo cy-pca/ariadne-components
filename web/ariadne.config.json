@@ -2,7 +2,12 @@
   "title": "Earth",
   "src": "apps/earth/main.ari",
   "src_param": false,
-  "flags": ["--net-allow", "https://gibs.earthdata.nasa.gov"],
+  "flags": [
+    "--net-allow",
+    "https://gibs.earthdata.nasa.gov",
+    "--component-path",
+    "../../cvc"
+  ],
   "args": [],
   "preload": [
     "../../components/earth_view.ari",
@@ -34,6 +39,30 @@
     "../../components/earth/frames/earth_20.jpg",
     "../../components/earth/frames/earth_21.jpg",
     "../../components/earth/frames/earth_22.jpg",
-    "../../components/earth/frames/earth_23.jpg"
+    "../../components/earth/frames/earth_23.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_0.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_1.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_2.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_3.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_4.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_5.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_6.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_7.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_8.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_9.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_10.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_11.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_12.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_13.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_14.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_15.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_16.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_17.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_18.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_19.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_20.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_21.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_22.jpg",
+    "../../cvc/components/ariadne-components/earth/frames/earth_23.jpg"
   ]
 }

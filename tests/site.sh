@@ -10,7 +10,8 @@
 #  - the gallery (index.html) loads, every image it shows is there, and every page it links to;
 #  - the Ariadne shell page runs shell.ari on the catalog: its Launcher lists the components, and
 #    with ?arg=--open&arg=earth the earth draws in its viewer window;
-#  - each component's own page runs it (the earth: a lit globe).
+#  - each component's own page runs it (the earth: a lit globe);
+#  - the terminal pages (ari.html, no GL) show the earth's pre-rendered globe, its frames found.
 # Each page's picture is kept in $EARTH_TEST_OUT.
 set -uo pipefail
 
@@ -71,6 +72,15 @@ if shot site-shell-earth "$base/shell/?arg=--open&arg=earth" 50; then
   check_png "site: the shell with the earth open: the globe in its viewer window" "$out/site-shell-earth.png" \
     --box 0,0.3,0.45,0.95 --min-earth 0.08 --max-corner -1
 fi
+# the terminal pages (ari, no GL): the earth's pre-rendered globe, its frames found by cvc:// in
+# the site's copy (files/cvc, the configs' --component-path), in real pixels (--graphics iterm)
+for page in "earth/ari.html" "shell/ari.html?arg=--open&arg=earth"; do
+  name=site-term-$(printf '%s' "${page%%/*}")
+  if shot "$name" "$base/$page" 25; then
+    check_not "site: $page: every frame found" "$out/$name-console.txt" "not found on the component search path"
+    check_png "site: $page: the globe in the terminal" "$out/$name.png" --min-earth 0.05 --max-corner -1
+  fi
+done
 if shot site-earth "$base/earth/" 40; then
   check_png "site: the earth's own page: the globe as the main screen" "$out/site-earth.png" \
     --box 0.3,0.1,0.7,0.9 --min-earth 0.2

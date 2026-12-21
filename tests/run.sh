@@ -343,14 +343,14 @@ else
   for be in ftxui tvision; do
     term "ari-$be-component" "$be" "$comp" "${fixed[@]}"
     check "ari ($be): the component without GL: its Earth window" "$out/ari-$be-component.txt" \
-      "Earth" "arigl draws it live"
+      "Earth" "pre-rendered"
     check_png "ari ($be): ... with the pre-rendered globe in it" "$out/ari-$be-component.png" \
       --box 0,0,0.8,0.9 --min-earth 0.05 --max-corner -1
     term "ari-$be-app" "$be" "$app" "${fixed[@]}"
     check_png "ari ($be): the app: the globe as the terminal's main window" "$out/ari-$be-app.png" \
       --box 0.2,0.1,0.8,0.95 --min-earth 0.2 --max-corner -1
     check_not "ari ($be): ... with its window closed (the main window shows it)" \
-      "$out/ari-$be-app.txt" "arigl draws it live"
+      "$out/ari-$be-app.txt" "pre-rendered"
   done
 fi
 
