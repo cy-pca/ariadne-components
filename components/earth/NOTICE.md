@@ -18,7 +18,7 @@ businesses and the public.
 | `textures/earth_atlas.jpg`, bottom half, red: the ocean mask | the same image, plus Blue Marble Next Generation, December 2004, with topography only: `world.topo.200412.3x5400x2700.jpg`. The topography-only map's ocean is one flat colour; the mask is where that colour is, or where the two images differ | NASA Earth Observatory (Reto Stöckli) |
 | `textures/earth_atlas.jpg`, bottom half, green: the city lights | Black Marble 2016, colour, 0.1 degree: `BlackMarble_2016_01deg.jpg` | NASA Earth Observatory images by Joshua Stevens, using Suomi NPP VIIRS data from Miguel Román, NASA Goddard Space Flight Center |
 | `textures/earth_atlas.jpg`, bottom half, blue: the elevation (the land's relief and the sea's depth) | ETOPO 2022, 60 arc-seconds, surface: `ETOPO_2022_v1_60s_N90W180_surface.tif` (below) | NOAA National Centers for Environmental Information |
-| `textures/clouds.jpg`: the top half, and the bottom half's red and green (five days' cloud fraction) | MODIS on Terra, daily cloud fraction (day), 2026-11-26 to 2026-11-30, from NASA's Global Imagery Browse Services (GIBS) WMS at 2048 × 1024: `MODIS_Terra_Cloud_Fraction_Day_<date>.png`. GIBS draws them with its colour map `MODIS_Cloud_Fraction.xml`, which turns their colours back into values | Imagery from NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science Data and Information System (ESDIS); MODIS Atmosphere, NASA Goddard Space Flight Center |
+| `textures/clouds.jpg`: the top half, and the bottom half's red and green (five days' cloud fraction) | MODIS on Aqua, daily cloud fraction (day), 2026-12-16 to 2026-12-20, from NASA's Global Imagery Browse Services (GIBS) WMS at 2048 × 1024: `MODIS_Aqua_Cloud_Fraction_Day_<date>.png`. GIBS draws them with its colour map `MODIS_Cloud_Fraction.xml`, which turns their colours back into values | Imagery from NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science Data and Information System (ESDIS); MODIS Atmosphere, NASA Goddard Space Flight Center |
 | today's clouds (not a file here: fetched at run time where the host's network reaches GIBS, and kept only in memory) | MODIS on Aqua, daily cloud fraction (day), the day before yesterday, yesterday and today (UTC), from GIBS's WMS at 2048 × 1024 (`components/earth_view.ari`'s `live.url`), drawn with the same colour map. Terra's MODIS maps on GIBS end on 2026-12-02 | Imagery from NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science Data and Information System (ESDIS); MODIS Atmosphere, NASA Goddard Space Flight Center |
 | `textures/clouds.jpg`, bottom half, blue: the clouds' texture | The Blue Marble (2002), clouds: `cloud_combined_2048.jpg` | NASA Goddard Space Flight Center; image by Reto Stöckli, enhancements by Robert Simmon |
 | `textures/moon_atlas.jpg`: the moon's colour (top two thirds) and height (bottom third) | NASA's CGI Moon Kit: `lroc_color_poles_2k.tif` (LRO LROC WAC colour) and `ldem_3_8bit.jpg` (LOLA elevation) | NASA's Scientific Visualization Studio (Ernie Wright), using Lunar Reconnaissance Orbiter data (LROC, LOLA) |
@@ -44,7 +44,7 @@ https://www.ncei.noaa.gov/products/etopo-global-relief-model.
 
 The noaa-etopo-2022 cvcpkg package holds the same file.
 
-The source files, as the nasa-earth-imagery cvcpkg package holds them (version 2026.12.20;
+The source files, as the nasa-earth-imagery cvcpkg package holds them (version 2026.12.21;
 `tools/refresh-clouds.py` brings its cloud days up to date):
 
 | File | Where | Pixels | SHA-256 |
@@ -56,11 +56,11 @@ The source files, as the nasa-earth-imagery cvcpkg package holds them (version 2
 | `lroc_color_poles_2k.tif` | `https://assets.science.nasa.gov/content/dam/science/cds/svs/a000000/a004700/a004720/` | 2048 x 1024 | `13b797422e8c4b8607ff2b2623ac3a046a6da0132d567c2d272d92fad7052c4a` |
 | `ldem_3_8bit.jpg` | the same | 1024 x 512 | `6d93f887e7d8bedfe35ab89ba785e5e3ca12381bd092a5e6abe2c707dda8bb98` |
 | `MODIS_Cloud_Fraction.xml` | `https://gibs.earthdata.nasa.gov/colormaps/v1.3/` | | `2c6b94b2ac521a4bf5056e84d71fc37d22b71f8217d7838031c73f1c7e3c6760` |
-| `MODIS_Terra_Cloud_Fraction_Day_2026-11-26.png` | GIBS WMS (`https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi`, `LAYERS=MODIS_Terra_Cloud_Fraction_Day`, `BBOX=-90,-180,90,180`, `TIME=<date>`) | 2048 x 1024 | `54cc65de984a4965f3181ef17d94c2e262522198a6184800e8056888a5e1331d` |
-| `..._2026-11-27.png` | the same | 2048 x 1024 | `7b8012f99d676b16a97772da524d0090be6eba22c99cbcdf87c04f83648ac23c` |
-| `..._2026-11-28.png` | the same | 2048 x 1024 | `bcce9606a981894c3d9d904a0b24ae6fe7e0bfc4d4379f65f1b304f09fd95a5a` |
-| `..._2026-11-29.png` | the same | 2048 x 1024 | `fd95d30d81f74d07d86026676d07c908192f0f8e27ecfa4e1a73bec5552bbd66` |
-| `..._2026-11-30.png` | the same | 2048 x 1024 | `02d55994b4882e53bb5ec34f2f5686bca7ed08e554a43879bab68409f03b87bc` |
+| `MODIS_Aqua_Cloud_Fraction_Day_2026-12-16.png` | GIBS WMS (`https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi`, `LAYERS=MODIS_Aqua_Cloud_Fraction_Day`, `BBOX=-90,-180,90,180`, `TIME=<date>`) | 2048 x 1024 | `bbdadcbe74dbc0b7a3a3e971ecebb4c27e6c3fee8b11176bddb30d62bd9056e5` |
+| `..._2026-12-17.png` | the same | 2048 x 1024 | `6a1321a5608b577c73e9fad1dfb99c79e9ab24ab8d8c868b62980a6163eeda06` |
+| `..._2026-12-18.png` | the same | 2048 x 1024 | `b81effe9842f58231bee0b583b7f528286138f6210e08552a9f0f537f2a6704b` |
+| `..._2026-12-19.png` | the same | 2048 x 1024 | `b7142055741124ba2d0cb62d46d020963f8e5983fa049c4bbbcb740b894ed8d4` |
+| `..._2026-12-20.png` | the same | 2048 x 1024 | `0acb9e216aa07ae349cd52bb809e28c24eecd0cfccf6e19beb05e84d106d4ad7` |
 
 The source pages:
 - Blue Marble Next Generation:
