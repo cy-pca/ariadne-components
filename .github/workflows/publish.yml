@@ -11,9 +11,10 @@ name: publish
 #   publish  the archive to https://cvcpkg.org under cy-pca, and the recipe's metadata after it
 #            (cvcpkg recipe push: the package page and its dependencies; an upsert)
 #
-# The token is the cy-pca organisation's CVCPKG_PUBLISHER_TOKEN secret, as cy-pca/graphics-assets'
-# publish uses. GitHub-hosted runners only: this repository is public. With "dry run" ticked it
-# packs and checks, and keeps the archive as an artifact, but publishes nothing.
+# The token is this repository's CVCPKG_PUBLISHER_TOKEN secret (a cvcpkg.org publisher token for
+# the cy-pca organisation; cy-pca/graphics-assets keeps one of its own under the same name). Without
+# it the run packs and checks, keeps the archive as an artifact, and stops before publishing. GitHub-
+# hosted runners only: this repository is public. With "dry run" ticked it stops there too.
 
 on:
   workflow_dispatch:

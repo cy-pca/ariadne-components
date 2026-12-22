@@ -344,9 +344,10 @@ and checks the install (`ci/check-packages.sh`).
 Publishing it to cvcpkg.org, under the cy-pca organisation, is
 [`.github/workflows/publish.yml`](.github/workflows/publish.yml), run by hand from `main` after the
 recipe's `upstream_version` or `cvc_revision` is bumped. It packs the recipe, installs the archive
-beside the packaged hosts, runs `ci/check-packages.sh` on it, and only then publishes it (with
-cy-pca's `CVCPKG_PUBLISHER_TOKEN`) and pushes the recipe's metadata. With *dry run* ticked it stops
-before publishing. Then:
+beside the packaged hosts, runs `ci/check-packages.sh` on it, and only then publishes it and
+pushes the recipe's metadata, with this repository's `CVCPKG_PUBLISHER_TOKEN` secret (a cvcpkg.org
+publisher token for cy-pca). Without the secret, or with *dry run* ticked, it stops before
+publishing and keeps the archive as an artifact. Then:
 
 ```sh
 cvcpkg install ariadne-components --prefix ~/deps    # with arigl and ari
