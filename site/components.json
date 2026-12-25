@@ -207,7 +207,11 @@
         ]
       ],
       "credits": "components/earth/NOTICE.md",
-      "web_config": "web/ariadne.config.json"
+      "web_config": "web/ariadne.config.json",
+      "shell_flags": [
+        "--set",
+        "includes.earth_view.earth.live_flip=1"
+      ]
     }
   ],
   "shell": {

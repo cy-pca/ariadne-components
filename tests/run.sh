@@ -281,6 +281,22 @@ if [ -n "$paint" ]; then
   shot live-lowmem CVCGL_LOWMEM_MAPPER=force -- --net-allow "http://127.0.0.1:$port" "$standin" "${fixed[@]}"
   hemispheres "today's clouds through WebGL2's low-memory mapper" "$out/live-lowmem.png"
   check_not "today's clouds: ... with no shader error" "$out/live-lowmem.log" "ERR|" "Shader" "shader failed"
+  # --live-flip, for arigl-web 4.0.22, whose live textures arrive upside down: here, natively, the
+  # stand-in's cloud is then over the south
+  shot live-flip -- --net-allow "http://127.0.0.1:$port" "$standin" "${fixed[@]}" --live-flip
+  python3 -P - "$out/live-flip.png" >"$work/flip.txt" 2>&1 <<'EOF'
+import sys, numpy as np
+from PIL import Image
+a = np.asarray(Image.open(sys.argv[1]).convert("RGB")).astype(float)
+h, w, _ = a.shape
+cloud = (a @ np.array([0.299, 0.587, 0.114]) > 90) & (a.max(axis=2) - a.min(axis=2) < 45)
+north = cloud[int(0.15 * h):int(0.33 * h), int(0.40 * w):int(0.60 * w)].mean()
+south = cloud[int(0.50 * h):int(0.85 * h), int(0.40 * w):int(0.60 * w)].mean()
+print(f"cloud over the north {north:.3f}, over the south {south:.3f}")
+sys.exit(0 if south > 0.25 and south > 2.5 * north else 1)
+EOF
+  if [ $? = 0 ]; then pass "--live-flip: today's clouds' rows the other way ($(tail -1 "$work/flip.txt"))"
+  else fail "--live-flip: not flipped" "$work/flip.txt"; fi
 else
   skip "today's clouds come in: this arigl has no raster-paint (libcvc after 4.0.21)"
   same "... without raster-paint, with the network: the packaged days" "$out/live-standin.png" "$out/earth-alone.png"

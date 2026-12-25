@@ -44,6 +44,10 @@
 #   --weather S    seconds a day of the clouds' weather takes (60; 0 holds it)
 #   --live-clouds/--no-live-clouds   today's clouds from NASA GIBS, where the host's network
 #                  reaches https://gibs.earthdata.nasa.gov (on; without it, the packaged days)
+#   --live-flip    today's clouds' raster drawn upside down, for a host whose live textures arrive
+#                  with their rows the other way: arigl-web 4.0.22 in a browser (web/ariadne.config.json
+#                  passes it; the site's shell page sets includes.earth_view.earth.live_flip=1, the
+#                  earth's own key under the shell's mount, since a catalog application gets no argv)
 #   --sun DEG      where the camera is: the angle at the earth from the sun round to it,
 #                  counter-clockwise from above (30: the sun behind the camera, a little to the
 #                  left, and the face almost all day); 90 puts the terminator down the middle, 180
@@ -121,6 +125,7 @@ args:
   clouds: {type: bool, default: true, help: the cloud layers}
   weather: {type: float, default: 60, help: "seconds a day of the clouds' weather takes (0 holds it)"}
   live-clouds: {type: bool, default: true, help: "today's clouds from NASA GIBS, where the host's network reaches it"}
+  live-flip: {type: bool, default: false, help: "today's clouds' raster upside down (a browser's arigl-web 4.0.22 uploads its rows the other way)"}
   glow: {type: bool, default: true, help: the glow round the limb}
   sea: {type: string, default: ocean, help: "ocean (the water's surface) or floor (the sea floor, the water taken away)"}
   relief: {type: float, default: 18, help: "how many times the shading exaggerates the land's relief (0 flat)"}
@@ -471,7 +476,7 @@ functions: |
   (defun earth-signature ()
     (string.join (list (state-get "earth.spin") (state-get "earth.clouds") (state-get "earth.glow")
                        (state-get "earth.moon") (state-get "earth.paused") (state-get "earth.weather")
-                       (state-get "earth.live_clouds") (state-get "live.state") (state-get "earth.sea")
+                       (state-get "earth.live_clouds") (state-get "live.state") (state-get "earth.live_flip") (state-get "earth.sea")
                        (state-get "earth.relief") (state-get "earth.grid"))
                  " "))
   (defun earth-camera-signature ()
@@ -501,6 +506,10 @@ functions: |
     (set live (and (> (float (state-get "fx.clouds_on")) 0.0) (= (state-get "earth.live_clouds") "1")
                    (= (state-get "live.state") "in")))
     (state-set "fx.live_on" (if live "1" "0"))
+    ; which of the two live shells shows it: the raster as it came, or upside down (--live-flip)
+    (set flip (= (state-get "earth.live_flip") "1"))
+    (state-set "fx.live_up" (if (and live (not flip)) "1" "0"))
+    (state-set "fx.live_flip" (if (and live flip) "1" "0"))
     (earth-cloud-opacity)
     (state-set "live.shown" (if live "today's, from NASA GIBS"
                                 (if (> (float (state-get "fx.clouds_on")) 0.0) "the packaged days" "none")))
@@ -607,6 +616,7 @@ functions: |
                (turn-key (- (* ct (math.cos d1)) (* st (math.sin d1))) (+ (* st (math.cos d1)) (* ct (math.sin d1))) 1.0004))
     ; today's clouds stay where they were seen: they turn with the ground
     (state-set "graphics.root.children.earth.children.clouds_live.matrix" (turn-key ct st 1.0004))
+    (state-set "graphics.root.children.earth.children.clouds_live_flip.matrix" (turn-key ct st 1.0004))
     (state-set "graphics.root.children.earth.children.clouds_high.matrix"
                (turn-key (- (* ct (math.cos d2)) (* st (math.sin d2))) (+ (* st (math.cos d2)) (* ct (math.sin d2))) 1.0016))
     ; The moon in the world: earth-fixed, turned, then tilted.
@@ -821,6 +831,10 @@ init: |
     (state-set "earth.moon_distance" (state-get "args.moon-distance"))
     (state-set "earth.weather" (state-get "args.weather"))
     (state-set "earth.live_clouds" (if (= (state-get "args.live-clouds") "true") "1" "0"))
+    ; --live-flip, or a host that set earth.live_flip under this earth's mount before it started
+    ; (a page's --set includes.<mount>.earth.live_flip=1: the shell's page, which gives a
+    ; catalog application no argv)
+    (state-set "earth.live_flip" (if (or (= (state-get "args.live-flip") "true") (= (state-get "earth.live_flip") "1")) "1" "0"))
     (state-set "earth.sun" (state-get "args.sun"))
     (state-set "earth.size" (state-get "args.size"))
     (state-set "earth.framing" (state-get "args.framing"))
@@ -1704,6 +1718,7 @@ scene:
         - { node: clouds, key: color, keys: [[0, [1, 0, 1]], [300, [1, 1, 1]]] }
         - { node: clouds_high, key: color, keys: [[0, [1, 0, 1]], [300, [1, 1, 1]]] }
         - { node: clouds_live, key: color, keys: [[0, [1, 0, 1]], [300, [1, 1, 1]]] }
+        - { node: clouds_live_flip, key: color, keys: [[0, [1, 0, 1]], [300, [1, 1, 1]]] }
     # the globe's look, carried by its colour (earth-look seeks it): from 0 to 1 the green, the
     # relief shading's exaggeration over 40, with the grid off; from 1 to 2 the same with it on
     # the moon's real distance, carried by its colour for the earth's shadow on it (earth-place
@@ -2235,12 +2250,14 @@ scene:
         # between the swaths from beside them, and breaks the edges with the same noise. The cover
         # is the days', so it stays where it was seen, turning with the ground; the noise's detail
         # forms and fades in place as the weather's clock turns.
+        # (Twice: clouds_live_flip is the same with E_FLIPV defined, the raster's rows the other
+        # way, for --live-flip.)
         - node: clouds_live
           source: { asset: globe }
           transform: { scale: 1.0004 }
           casts_shadow: false
-          visible: fx.live_on
-          material:
+          visible: fx.live_up
+          material: &live_material
             texture: { stream: streams.live_clouds }
             color: [1, 0, 1]           # the weather's clock, as the packaged clouds' (animations: weather)
             ambient: 0.04
@@ -2248,15 +2265,21 @@ scene:
             opacity: { bind: fx.clouds_live, default: 0 }
           shader:
             fragment:
-              - at: "//VTK::Normal::Dec"
+              - &live_fs_dec
+                at: "//VTK::Normal::Dec"
                 code: *cloud_noise
-              - at: "//VTK::TCoord::Impl"
+              - &live_fs_impl
+                at: "//VTK::TCoord::Impl"
                 code: |
                   //VTK::TCoord::Impl
                     {
                       if (!gl_FrontFacing) discard;
                       vec2 eFp = fwidth(tcoordVCVSOutput) * vec2(textureSize(actortexture, 0));
-                      vec2 eK = eToday(actortexture, tcoordVCVSOutput, eFp);
+                      vec2 eTc = tcoordVCVSOutput;
+                  #ifdef E_FLIPV
+                      eTc.y = 1.0 - eTc.y;           // the raster's rows the other way (--live-flip)
+                  #endif
+                      vec2 eK = eToday(actortexture, eTc, eFp);
                       vec3 eP = eSphere(tcoordVCVSOutput);
                       // MODIS's cloud fraction is the share of each few kilometres with any cloud,
                       // so most of a cloudy region is 100%: the noise gives it the thick and thin of
@@ -2272,6 +2295,17 @@ scene:
                                             dFdx(vertexVC.xyz), dFdy(vertexVC.xyz));
                       fragOutput0 = vec4(eCol, eAlpha * opacity);
                     }
+        - node: clouds_live_flip
+          source: { asset: globe }
+          transform: { scale: 1.0004 }
+          casts_shadow: false
+          visible: fx.live_flip
+          material: *live_material
+          shader:
+            fragment:
+              - { at: "//VTK::CustomUniforms::Dec", code: "//VTK::CustomUniforms::Dec\n#define E_FLIPV 1\n" }
+              - *live_fs_dec
+              - *live_fs_impl
         - node: clouds_high
           source: { asset: shell }
           transform: { scale: 1.0016 }
