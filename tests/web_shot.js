@@ -30,6 +30,8 @@ const { chromium } = require(path.join(prefix, 'lib', 'node_modules', 'playwrigh
   const lines = [];
   page.on('console', (m) => lines.push(`[${m.type()}] ${m.text()}`));
   page.on('pageerror', (e) => lines.push(`[pageerror] ${e.message}`));
+  // every response that failed, with its address (the console names none)
+  page.on('response', (r) => { if (r.status() >= 400) lines.push(`[http ${r.status()}] ${r.url()}`); });
   await page.goto(url);
   await page.waitForTimeout(1000 * Number(seconds || 30));
   // a software-rendered frame of the whole scene takes seconds here and minutes on a small runner

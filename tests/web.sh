@@ -67,7 +67,8 @@ EOF
   if [ $? = 0 ]; then pass "web: today's clouds in the packaged days' place ($(tail -1 "$work/hemi.txt"))"
   else
     # what the page said about them (its console: the document's warnings, the host's errors)
-    grep -i -E 'warn|error|live|raster|paint|stream' "$out/web-console.txt" | head -30 >>"$work/hemi.txt"
+    grep -i -E 'warn|error|live|raster|paint|stream|\[http ' "$out/web-console.txt" | head -30 >>"$work/hemi.txt"
+    grep -E 'GET /wms/' "$out/web-server.log" | head -6 >>"$work/hemi.txt"
     fail "web: today's clouds are not drawn" "$work/hemi.txt"
   fi
 fi
