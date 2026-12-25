@@ -38,7 +38,7 @@ def make(out, small):
     a = np.zeros((h, w, 4), np.uint8)
     a[..., 0], a[..., 1], a[..., 2], a[..., 3] = rgb >> 16, (rgb >> 8) & 255, rgb & 255, 255
     a[:, w // 2 - w // 80:w // 2 + w // 80, :] = 0  # a gap between swaths: no data
-    Image.fromarray(a, "RGBA").save(out)
+    Image.fromarray(a, "RGBA").save(out, format="PNG")  # the web test's is wms.cgi, by GIBS's path
     print(f"gibs_standin: {out}: {w} x {h}, {os.path.getsize(out)} bytes")
 
 

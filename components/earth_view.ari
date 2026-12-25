@@ -1920,6 +1920,12 @@ scene:
                       vec4 eMC = vec4(vertexMC.xyz + normalMC * (eHv / 6378137.0), 1.0);
                       vertexVCVSOutput = MCVCMatrix * eMC;
                       gl_Position = MCDCMatrix * eMC;
+                      // A little further in depth (5e-4 of the clip range, a few km from orbit,
+                      // metres low down), so the low clouds 2.5 km over it win where the ground's
+                      // triangles stand steep to the view: near the limb and the poles VTK's
+                      // polygon offset gave the ground the depth test there, and today's clouds
+                      // (and the packaged ones) were cut away along its triangles' edges.
+                      gl_Position.z += 5e-4 * gl_Position.w;
                     }
             fragment:
               - &globe_fs_dec

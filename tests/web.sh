@@ -32,7 +32,8 @@ port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0));
 # the stand-in for GIBS, on the page's origin (http.server leaves out the query)
 sed -i "s#https://gibs.earthdata.nasa.gov#http://127.0.0.1:$port#" "$site/components/earth_view.ari"
 mkdir -p "$site/wms/epsg4326/best"
-python3 -P "$root/tests/gibs_standin.py" make "$site/wms/epsg4326/best/wms.cgi" >"$out/web-standin.txt" 2>&1
+python3 -P "$root/tests/gibs_standin.py" make "$site/wms/epsg4326/best/wms.cgi" >"$out/web-standin.txt" 2>&1 ||
+  fail "web: making GIBS's stand-in" "$out/web-standin.txt"
 paint=
 grep -qa 'raster-paint' "$page/arigl.wasm" && paint=1
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$site" >"$out/web-server.log" 2>&1 &
@@ -65,7 +66,12 @@ print(f"cloud over the north {north:.3f}, over the south {south:.3f}")
 sys.exit(0 if north > 0.25 and north > 2.5 * south else 1)
 EOF
   if [ $? = 0 ]; then pass "web: today's clouds in the packaged days' place ($(tail -1 "$work/hemi.txt"))"
-  else fail "web: today's clouds are not drawn" "$work/hemi.txt"; fi
+  else
+    # what the page said about them (its console: the document's warnings, the host's errors)
+    grep -i -E 'warn|error|live|raster|paint|stream|\[http ' "$out/web-console.txt" | head -30 >>"$work/hemi.txt"
+    grep -E 'GET /wms/' "$out/web-server.log" | head -6 >>"$work/hemi.txt"
+    fail "web: today's clouds are not drawn" "$work/hemi.txt"
+  fi
 fi
 
 # zoomed, the page's own arguments (?arg=) passed on to the globe: low over New Zealand
