@@ -74,12 +74,17 @@
           ]
         },
         {
-          "label": "The sea floor, and the grid",
+          "label": "The sea floor under see-through water",
           "args": [
             "--sea",
-            "floor",
-            "--grid",
-            "--no-clouds"
+            "glass",
+            "--no-clouds",
+            "--framing",
+            "zoom",
+            "--place",
+            "-40,172",
+            "--altitude",
+            "2500"
           ]
         },
         {
@@ -107,6 +112,10 @@
         {
           "src": "img/earth-lunar-eclipse.jpg",
           "caption": "2028-12-31 16:51 UTC: the moon in the earth's shadow, copper red (--framing moon)"
+        },
+        {
+          "src": "img/earth-sea-glass.jpg",
+          "caption": "The sea floor under see-through water: New Zealand's shelves and trenches (--sea glass)"
         },
         {
           "src": "img/earth-sea-floor.jpg",

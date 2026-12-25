@@ -36,8 +36,9 @@
 #   --spin S       seconds a turn: 86400 is real time (the default), 120 the SPA's spin (the
 #                  clock then runs 720 times as fast, the sun and the moon keeping up); 0 holds it
 #   --clouds/--no-clouds, --glow/--no-glow, --moon/--no-moon
-#   --sea S        ocean (the water's surface, the default) or floor (the water taken away: the sea
-#                  floor, coloured by its depth, at its depth)
+#   --sea S        ocean (the water's surface, the default); glass (the sea floor at its depth, under
+#                  a see-through water surface, clearer over the shallows); or floor (the water taken
+#                  away: the sea floor, coloured by its depth, at its depth)
 #   --relief X     how many times the shading exaggerates the land's relief (18; the sea floor's a
 #                  third of it; 0 shades it flat). The ground's shape is true scale either way
 #   --grid/--no-grid   lines of latitude and longitude (off)
@@ -122,7 +123,7 @@ args:
   weather: {type: float, default: 60, help: "seconds a day of the clouds' weather takes (0 holds it)"}
   live-clouds: {type: bool, default: true, help: "today's clouds from NASA GIBS, where the host's network reaches it"}
   glow: {type: bool, default: true, help: the glow round the limb}
-  sea: {type: string, default: ocean, help: "ocean (the water's surface) or floor (the sea floor, the water taken away)"}
+  sea: {type: string, default: ocean, help: "ocean (the water's surface), glass (the sea floor under see-through water) or floor (the water taken away)"}
   relief: {type: float, default: 18, help: "how many times the shading exaggerates the land's relief (0 flat)"}
   grid: {type: bool, default: false, help: lines of latitude and longitude}
   moon: {type: bool, default: true, help: the moon}
@@ -506,9 +507,13 @@ functions: |
                                 (if (> (float (state-get "fx.clouds_on")) 0.0) "the packaged days" "none")))
     (state-set "fx.glow" (if (and shaders (= (state-get "earth.glow") "1")) "0.99" "0"))
     (state-set "fx.moon" (if (= (state-get "earth.moon") "1") "1" "0"))
-    (set floor (= (state-get "earth.sea") "floor"))
+    ; the sea: its surface (globe), or the floor at its depth with the water taken away
+    ; (globe_floor) or, see-through, over it (globe_glass)
+    (set sea (state-get "earth.sea"))
+    (set floor (or (= sea "floor") (= sea "glass")))
     (state-set "fx.sea_ocean" (if floor "0" "1"))
-    (state-set "fx.sea_floor" (if floor "1" "0"))
+    (state-set "fx.sea_floor" (if (= sea "floor") "1" "0"))
+    (state-set "fx.sea_glass" (if (= sea "glass") "1" "0"))
     (earth-look)
     (state-set "fx.applied" (earth-signature)))
   ; The globe's look, which its shaders read from its colour (they get no uniforms of their
@@ -598,6 +603,7 @@ functions: |
     (state-set "graphics.root.children.earth.matrix" (mat-key c0 c1 c2 size (list 0.0 0.0 0.0)))
     (state-set "graphics.root.children.earth.children.globe.matrix" (turn-key ct st 1.0))
     (state-set "graphics.root.children.earth.children.globe_floor.matrix" (turn-key ct st 1.0))
+    (state-set "graphics.root.children.earth.children.globe_glass.matrix" (turn-key ct st 1.0))
     ; the packaged clouds drift east over the ground, the low ones (about 2.5 km up) 15% of its
     ; turn, the cirrus (10 km) 30%
     (set days (/ (- when (float (state-get "earth.t_start"))) 86400.0))
@@ -1052,6 +1058,15 @@ tests:
     (is "fx.sea_ocean" "1")
     (is "fx.sea_floor" "0")
     (near "animations.look.time" 0.45 1e-9)
+    ; glass: the floor, and the see-through water over it where the shaders run
+    (state-set "earth.sea" "glass")
+    (applied)
+    (is "fx.sea_ocean" "0")
+    (is "fx.sea_floor" "0")
+    (is "fx.sea_glass" "1")
+    (state-set "earth.sea" "ocean")
+    (applied)
+    (is "fx.sea_glass" "0")
 
   the_weathers_speed: |
     (defun ticks (n) (set g (+ (int (state-get "earth.ticks")) n)) (while (< (int (state-get "earth.ticks")) g) (sleep 0.05)))
@@ -1597,8 +1612,8 @@ units:
         bind: earth.glow
       - combo: Sea
         bind: earth.sea
-        options: [The oceans, "The sea floor (the water taken away)"]
-        values: [ocean, floor]
+        options: [The oceans, "The sea floor, under see-through water", "The sea floor (the water taken away)"]
+        values: [ocean, glass, floor]
       - slider_float: Relief shading
         bind: earth.relief
         lo: 0
@@ -1717,6 +1732,7 @@ scene:
       tracks:
         - { node: globe, key: color, keys: [[0, [1, 0, 0]], [0.999, [1, 0.999, 0]], [1, [1, 0, 1]], [1.999, [1, 0.999, 1]]] }
         - { node: globe_floor, key: color, keys: [[0, [1, 0, 0]], [0.999, [1, 0.999, 0]], [1, [1, 0, 1]], [1.999, [1, 0.999, 1]]] }
+        - { node: globe_glass, key: color, keys: [[0, [1, 0, 0]], [0.999, [1, 0.999, 0]], [1, [1, 0, 1]], [1.999, [1, 0.999, 1]]] }
   nodes:
     # the stars, 400 equatorial radii out: past the moon (64 at most) and the system framing (150)
     - node: sky
@@ -1996,6 +2012,21 @@ scene:
                       vec3 eNf = normalize(mix(eNl, normalize(abs(eDet) * eN - 1.556e-7 * eRelief * eGs), eWater));
                       eCol = mix(tcolor.rgb, eBath, eWater) * (eAmb + eDif * max(dot(eNf, eL), 0.0) * lightColor0)
                            + 0.9 * eSurf.g * (1.0 - eDay) * vec3(1.0, 0.78, 0.52);
+                  #ifdef E_GLASS
+                      // the water over it, see-through (--sea glass): its surface the ellipsoid's
+                      // (flat, eN); the deeper the bluer and the less of the floor shows, so the
+                      // shelves and the reefs are clear and the abyss dark; the sun's glint, and the
+                      // sky at a slant (Schlick's Fresnel)
+                      float eDeepW = smoothstep(20.0, 4500.0, eDepth);
+                      vec3 eBody = mix(vec3(0.10, 0.42, 0.50), vec3(0.02, 0.08, 0.24), eDeepW);
+                      float eFresW = 0.02 + 0.98 * pow(1.0 - max(dot(eN, eV), 0.0), 5.0);
+                      vec3 eHalfW = normalize(eL + eV);
+                      float eGlintW = pow(max(dot(eN, eHalfW), 0.0), 160.0) * step(0.0, dot(eN, eL));
+                      vec3 eWaterCol = eBody * (0.10 + 0.90 * max(dot(eN, eL), 0.0)) * lightColor0
+                                     + eFresW * eDay * vec3(0.55, 0.70, 0.95);
+                      float eA = eWater * clamp(max(mix(0.22, 0.80, eDeepW), eFresW), 0.0, 1.0);
+                      eCol = mix(eCol, eWaterCol, eA) + eWater * 0.5 * eGlintW * lightColor0;
+                  #endif
                   #else
                       vec3 eNw = normalize(mix(eNl, eN, eWater));   // the water itself is flat
                       float eNL = dot(eNw, eL);
@@ -2007,8 +2038,12 @@ scene:
                       vec3 eSea = mix(vec3(1.10, 1.12, 1.06), vec3(0.82, 0.88, 0.97), eDeep);
                       float eFloor = clamp(1.0 + (1.6 - 0.9 * eDeep) * (dot(eNs, eL) - dot(eN, eL)), 0.55, 1.6);
                       vec3 eTint = mix(vec3(1.0), eSea * eFloor, eWater);
+                      // and the sky in it where it is seen at a slant (Schlick's Fresnel), on the
+                      // day side
+                      float eFres = pow(1.0 - max(dot(eN, eV), 0.0), 5.0);
                       eCol = tcolor.rgb * eTint * (eAmb + eDif * max(eNL, 0.0) * lightColor0)
                            + vec3(specularColor.r) * eGlint * lightColor0
+                           + eWater * eFres * eDay * 0.45 * vec3(0.55, 0.70, 0.95)
                            + 0.9 * eSurf.g * (1.0 - eDay) * vec3(1.0, 0.78, 0.52);
                   #endif
                       // The grid of latitude and longitude, its lines a pixel wide at any zoom:
@@ -2044,6 +2079,23 @@ scene:
               - *globe_vs_pos
             fragment:
               - { at: "//VTK::CustomUniforms::Dec", code: "//VTK::CustomUniforms::Dec\n#define E_FLOOR 1\n" }
+              - *globe_fs_dec
+              - *globe_fs_impl
+        # The sea floor under see-through water (--sea glass): the floor again, with E_GLASS too,
+        # its shader laying the water over it.
+        - node: globe_glass
+          source: { asset: globe }
+          casts_shadow: false
+          visible: fx.sea_glass
+          material: *globe_material
+          shader:
+            disable_coord_shift: true
+            vertex:
+              - { at: "//VTK::CustomUniforms::Dec", code: "//VTK::CustomUniforms::Dec\n#define E_FLOOR 1\n" }
+              - *globe_vs_dec
+              - *globe_vs_pos
+            fragment:
+              - { at: "//VTK::CustomUniforms::Dec", code: "//VTK::CustomUniforms::Dec\n#define E_FLOOR 1\n#define E_GLASS 1\n" }
               - *globe_fs_dec
               - *globe_fs_impl
         - node: clouds
