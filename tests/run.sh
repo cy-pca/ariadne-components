@@ -20,12 +20,18 @@
 #     today's clouds: from a stand-in for GIBS on 127.0.0.1 (tests/gibs_standin.py), they take the
 #     packaged days' place, in both mappers; a stand-in that fails or sends no map, no network,
 #     and ari change nothing; and from GIBS itself when it can be reached (skipped when not);
+#     the relief tiers: from a stand-in for the cvcpkg registry on 127.0.0.1
+#     (tests/registry_standin.py, tinted tiles cut from the atlas), nothing fetched far off, the
+#     zoom's ground drawn from their tiles, tier 3 low down, in both mappers; --no-tiers, a network
+#     that doesn't reach cvcpkg.org and a registry without the packages leave the atlas, and a
+#     registry with tier 1 alone draws tier 1, each missing package asked for once;
 #  3. arigl, the app: the globe as the main screen;
 #  4. the Ariadne shell (libcvc's shell.ari, in arigl): Earth from the catalog in its viewer
 #     window, and as the shell's main screen;
 #  5. arigl --terminal: the live scene behind the widgets, in half-blocks, and zoomed;
 #  6. ari, FTXUI and tvision: the pre-rendered globe, in a window and as the main window;
-#  7. bin/earth --dry-run: the host it picks and what it passes (GIBS allowed, or no network);
+#  7. bin/earth --dry-run: the host it picks and what it passes (GIBS and cvcpkg.org allowed, or
+#     no network);
 #  8. arigl test: the documents' own tests: blocks (the component's and the app's), and the
 #     component's again against GIBS's stand-in where the host can paint today's clouds.
 #
@@ -348,6 +354,115 @@ else
   skip "today's clouds from NASA GIBS: not reachable from here ($(head -c 160 "$work/gibs.err" | tr '\n' ' '))"
 fi
 
+# The relief tiers. A stand-in for the cvcpkg registry on 127.0.0.1 (tests/registry_standin.py)
+# serves the three tier packages at the version the document pins, cut from the committed atlas
+# and each tier's day map tinted (tier 1 magenta, tier 2 red, tier 3 green; tests/tier_tint.py
+# measures them), so the checks need neither the network nor NOAA's data, and a picture says which
+# tier drew where. The host's data store asks the stand-in (CVCPKG_URL), with a cache of the test's
+# own; the host allows cvcpkg.org too, which the document asks for before it turns the tiers on,
+# and which nothing then reaches.
+tiers_ver=$(sed -n 's#.*cvcpkg://cy-pca/earth-relief-l{lvl}@\([^/]*\)/share/.*#\1#p' "$comp" | head -1)
+python3 -P tests/registry_standin.py fixture "$work/registry" "$tiers_ver" components/earth/textures/earth_atlas.jpg \
+  >"$out/registry.txt" 2>&1 || fail "the stand-in registry's packages" "$out/registry.txt"
+serve_registry() { # serve_registry LOG [--fail NAMES]: the stand-in registry, in the background ($rport)
+  local log=$1
+  shift
+  : >"$log"
+  : >"$work/rport.txt"
+  python3 -P tests/registry_standin.py serve "$work/registry" --log "$log" "$@" >"$work/rport.txt" 2>>"$out/registry.err" &
+  registry_pid=$!
+  rport=
+  for _ in $(seq 50); do
+    rport=$(head -1 "$work/rport.txt")
+    [ -n "$rport" ] && break
+    sleep 0.1
+  done
+}
+stop_registry() { kill "$registry_pid" 2>/dev/null; wait "$registry_pid" 2>/dev/null; registry_pid=; }
+trap '[ -n "${standin_pid:-}" ] && kill "$standin_pid" 2>/dev/null; [ -n "${registry_pid:-}" ] && kill "$registry_pid" 2>/dev/null; rm -rf "$work"' EXIT
+# tier_shot NAME [env...] -- [ALLOW] ARGS...: shot, its data store asking the stand-in (with a cache
+# of the test's own), and frames enough for the packages to come in. The host allows cvcpkg.org and
+# the stand-in, or with ALLOW=stand-in only the stand-in.
+tier_shot() {
+  local name=$1 envs=() allow=(--net-allow https://cvcpkg.org)
+  shift
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do envs+=("$1"); shift; done
+  shift
+  [ "${1:-}" = ALLOW=stand-in ] && { allow=(); shift; }
+  shot "$name" "CVCPKG_URL=http://127.0.0.1:$rport" "CVC_DATA_CACHE=$work/cvc-data" "${envs[@]}" -- \
+    --frames 60 "${allow[@]}" --net-allow "http://127.0.0.1:$rport" "$@"
+}
+tint() { # tint NAME PNG ARGS...: tests/tier_tint.py's check
+  local name=$1 png=$2
+  shift 2
+  if python3 -P tests/tier_tint.py "$png" "$@" >"$work/tint.txt" 2>&1; then pass "$name ($(tail -1 "$work/tint.txt"))"
+  else fail "$name" "$work/tint.txt"; fi
+}
+tint "the atlas alone wears no tier's tint (earth-zoom)" "$out/earth-zoom.png" --box 0,0.06,1,1 --max any=0.01
+serve_registry "$out/tiers-requests.txt"
+# far off: the ladders draw nothing, and nothing is fetched
+tier_shot tiers-far -- "$comp" "${fixed[@]}"
+same "the relief tiers, far off: the globe is the atlas's" "$out/tiers-far.png" "$out/earth-alone.png"
+if [ "$(requests "$out/tiers-requests.txt")" = 0 ]; then pass "... and nothing is asked of the registry"
+else fail "the relief tiers, far off: the registry was asked" "$out/tiers-requests.txt"; fi
+# the zoom: the tiers' packages come in, and the finer tiles cover the ground
+tier_shot tiers-zoom -- "$comp" "${fixed[@]}" "${zoom[@]}"
+tint "the relief tiers: the zoom's ground is drawn from their tiles, not the atlas" "$out/tiers-zoom.png" \
+  --box 0,0.06,1,1 --min any=0.3
+check "... their packages asked of the registry, at the version the document pins" "$out/tiers-requests.txt" \
+  "/v1/packages/earth-relief-l1/latest?org=cy-pca&" "&version=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$tiers_ver")"
+check_not "... with no warning, no shader error" "$out/tiers-zoom.log" "warning: ari" "ERR|" "shader failed"
+# low over the place: the finest tier under the camera
+tier_shot tiers-low -- "$comp" "${fixed[@]}" "${zoom[@]}" --altitude 300
+tint "the relief tiers, 300 km up: tier 3 under the camera" "$out/tiers-low.png" \
+  --box 0.3,0.45,0.7,0.95 --min 3=0.3 --max 1=0.02 --max 2=0.02
+check "... tier 3's package asked for" "$out/tiers-requests.txt" "/v1/packages/earth-relief-l3/latest?"
+# the sea floor's and the see-through sea's own tiers (tiers_floor, tiers_glass): tier 3 under the
+# camera there too, the land's tint the same, in their shaders
+for sea in floor glass; do
+  tier_shot tiers-$sea -- "$comp" "${fixed[@]}" "${zoom[@]}" --altitude 300 --sea $sea --no-clouds
+  tint "the relief tiers under --sea $sea: tier 3 under the camera" "$out/tiers-$sea.png" \
+    --box 0.3,0.45,0.7,0.95 --min 3=0.2 --max 1=0.02 --max 2=0.02
+  check_not "... with no shader error" "$out/tiers-$sea.log" "ERR|" "shader failed"
+done
+tier_shot tiers-lowmem CVCGL_LOWMEM_MAPPER=force -- "$comp" "${fixed[@]}" "${zoom[@]}"
+tint "the relief tiers through WebGL2's low-memory mapper" "$out/tiers-lowmem.png" --box 0,0.06,1,1 --min any=0.3
+check_not "... with no shader error" "$out/tiers-lowmem.log" "ERR|" "Shader" "shader failed"
+stop_registry
+# the tiers off: --no-tiers, or a host whose network doesn't reach cvcpkg.org (only the stand-in),
+# or no network: the atlas alone, and nothing asked of the registry
+serve_registry "$out/tiers-off-requests.txt"
+tier_shot tiers-off -- "$comp" "${fixed[@]}" "${zoom[@]}" --no-tiers
+same "--no-tiers: the zoom is the atlas's" "$out/tiers-off.png" "$out/earth-zoom.png"
+tier_shot tiers-elsewhere -- ALLOW=stand-in "$comp" "${fixed[@]}" "${zoom[@]}"
+same "a network that doesn't reach cvcpkg.org: the zoom is the atlas's" "$out/tiers-elsewhere.png" "$out/earth-zoom.png"
+if [ "$(requests "$out/tiers-off-requests.txt")" = 0 ]; then pass "... and in neither is the registry asked"
+else fail "the tiers off: the registry was asked" "$out/tiers-off-requests.txt"; fi
+stop_registry
+# a registry that has none of the packages: the atlas, as before
+serve_registry "$out/tiers-fail-requests.txt" --fail earth-relief-l1,earth-relief-l2,earth-relief-l3
+tier_shot tiers-fail -- "$comp" "${fixed[@]}" "${zoom[@]}"
+same "a registry without the tiers' packages: the zoom is the atlas's" "$out/tiers-fail.png" "$out/earth-zoom.png"
+check_not "... with no shader error" "$out/tiers-fail.log" "ERR|" "shader failed"
+asked_once() { # asked_once NAME LOG PACKAGE...: each package's registry entry asked for once, not each frame
+  local name=$1 log=$2 pkg n bad=
+  shift 2
+  for pkg in "$@"; do
+    n=$(grep -c "^/v1/packages/$pkg/latest?" "$log" || true)
+    [ "$n" -le 1 ] || bad="$bad $pkg:$n"
+  done
+  if [ -z "$bad" ]; then pass "$name"; else fail "$name: asked again and again:$bad" "$log"; fi
+}
+asked_once "... each missing package asked for once" "$out/tiers-fail-requests.txt" earth-relief-l1 earth-relief-l2 earth-relief-l3
+stop_registry
+# a registry with tier 1 alone: the finer tiers give way to it
+serve_registry "$out/tiers-partial-requests.txt" --fail earth-relief-l2,earth-relief-l3
+tier_shot tiers-partial -- "$comp" "${fixed[@]}" "${zoom[@]}"
+tint "a registry with tier 1 alone: the zoom is drawn from tier 1's tiles" "$out/tiers-partial.png" \
+  --box 0,0.06,1,1 --min 1=0.3 --max 2=0.01 --max 3=0.01
+asked_once "... the missing tiers asked for once" "$out/tiers-partial-requests.txt" earth-relief-l2 earth-relief-l3
+stop_registry
+
 # --- 3. the app -------------------------------------------------------------------------------
 
 shot app-main -- "$app" "${fixed[@]}"
@@ -409,8 +524,8 @@ fi
 # --- 7. the launcher --------------------------------------------------------------------------
 
 EARTH_ARIGL=$ARIGL EARTH_ARI=${ARI:-} DISPLAY=:0 bin/earth --dry-run -- --spin 60 >"$out/launcher.txt" 2>&1
-check "bin/earth: arigl on a display, GIBS allowed, the app, its options passed on" "$out/launcher.txt" \
-  "$ARIGL 'run' '--net-allow' 'https://gibs.earthdata.nasa.gov' '$root/apps/earth/main.ari' '--spin' '60'"
+check "bin/earth: arigl on a display, GIBS and cvcpkg.org allowed, the app, its options passed on" "$out/launcher.txt" \
+  "$ARIGL 'run' '--net-allow' 'https://gibs.earthdata.nasa.gov' '--net-allow' 'https://cvcpkg.org' '$root/apps/earth/main.ari' '--spin' '60'"
 EARTH_ARIGL=$ARIGL DISPLAY=:0 bin/earth --dry-run --offline >"$out/launcher-offline.txt" 2>&1
 check "bin/earth --offline: no network" "$out/launcher-offline.txt" "$ARIGL 'run' '$root/apps/earth/main.ari'"
 check_not "... and no origin allowed" "$out/launcher-offline.txt" "net-allow"

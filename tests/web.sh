@@ -16,7 +16,13 @@
 #  - today's clouds come in, from a stand-in for GIBS: the staged component's GIBS origin is the
 #    page's own, which serves tests/gibs_standin.py's map (cloud over the north, clear sky over
 #    the south) at GIBS's path for every day, so the check never reaches GIBS itself. Skipped
-#    when the page's arigl has no raster-paint (libcvc after 4.0.21).
+#    when the page's arigl has no raster-paint (libcvc after 4.0.21);
+#  - the relief tiers, zoomed: the page's data store asks the page's own origin for their packages
+#    (CVCPKG_URL, the staged config's env), which serves tests/registry_standin.py's packages (tiles
+#    cut from the atlas, tinted by tier) as the registry's own files, so no check reaches
+#    cvcpkg.org: the ground is drawn from their tiles (web-tiers.png), where the same zoom with
+#    --no-tiers is the atlas's (web-zoom.png). Skipped when the page's arigl has no cvcpkg:// scene
+#    files (libcvc after 4.0.21).
 set -uo pipefail
 
 [[ $# -eq 2 ]] || { echo "usage: $0 ARIGL_WEB_SHARE PLAYWRIGHT_PREFIX" >&2; exit 2; }
@@ -36,6 +42,19 @@ python3 -P "$root/tests/gibs_standin.py" make "$site/wms/epsg4326/best/wms.cgi" 
   fail "web: making GIBS's stand-in" "$out/web-standin.txt"
 paint=
 grep -qa 'raster-paint' "$page/arigl.wasm" && paint=1
+# the relief tiers' packages, at the version the component pins, from the page's own origin
+tiers=
+grep -qa 'its package is still being fetched' "$page/arigl.wasm" && tiers=1
+tiers_ver=$(sed -n 's#.*cvcpkg://cy-pca/earth-relief-l{lvl}@\([^/]*\)/share/.*#\1#p' "$root/components/earth_view.ari" | head -1)
+python3 -P "$root/tests/registry_standin.py" fixture "$work/registry" "$tiers_ver" \
+  "$root/components/earth/textures/earth_atlas.jpg" >"$out/web-registry.txt" 2>&1
+cp -R "$work/registry/v1" "$site/"
+python3 -P - "$site/ariadne.config.json" <<'EOF'
+import json, sys
+c = json.load(open(sys.argv[1]))
+c["env"] = dict(c.get("env") or {}, CVCPKG_URL="{origin}")
+json.dump(c, open(sys.argv[1], "w"), indent=2)
+EOF
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$site" >"$out/web-server.log" 2>&1 &
 server=$!
 trap 'kill "$server" 2>/dev/null; rm -rf "$work"' EXIT
@@ -74,13 +93,34 @@ EOF
   fi
 fi
 
-# zoomed, the page's own arguments (?arg=) passed on to the globe: low over New Zealand
+# zoomed, the page's own arguments (?arg=) passed on to the globe: low over New Zealand, the atlas
+# alone (--no-tiers)
 zoom="?arg=--time&arg=1797638400&arg=--spin&arg=0&arg=--weather&arg=0&arg=--framing&arg=zoom&arg=--place&arg=-43.5,170.5"
-"$pw/bin/node" "$root/tests/web_shot.js" "$pw" "http://127.0.0.1:$port/$zoom" "$out/web-zoom.png" 45 800x500 \
+"$pw/bin/node" "$root/tests/web_shot.js" "$pw" "http://127.0.0.1:$port/$zoom&arg=--no-tiers" "$out/web-zoom.png" 45 800x500 \
   >"$out/web-zoom-console.txt" 2>"$out/web-zoom-shot.err"
 if [ -s "$out/web-zoom.png" ]; then pass "web: the zoomed page ran"; else fail "web: no zoomed picture" "$out/web-zoom-shot.err"; fi
 check_not "web: ... no page error, no failed load" "$out/web-zoom-console.txt" "[pageerror]" "failed to load" "Shader" "ERR|"
 check_png "web: the zoom framing in the browser" "$out/web-zoom.png" \
   --box 0,0.1,1,1 --min-earth 0.6 --min-blue 0.2 --max-corner -1
+
+# ... and with the relief tiers, from the stand-in registry on the page's origin
+if [ -z "$tiers" ]; then
+  skip "web: the relief tiers: this arigl-web has no cvcpkg:// scene files (libcvc after 4.0.21)"
+else
+  "$pw/bin/node" "$root/tests/web_shot.js" "$pw" "http://127.0.0.1:$port/$zoom" "$out/web-tiers.png" 60 800x500 \
+    >"$out/web-tiers-console.txt" 2>"$out/web-tiers-shot.err"
+  if [ -s "$out/web-tiers.png" ]; then pass "web: the zoomed page with the relief tiers ran"; else fail "web: no picture with the tiers" "$out/web-tiers-shot.err"; fi
+  check_not "web: ... no page error, no failed load" "$out/web-tiers-console.txt" "[pageerror]" "failed to load" "Shader" "ERR|"
+  check "web: ... their packages asked of the page's origin" "$out/web-server.log" "GET /v1/packages/earth-relief-l1/latest?"
+  for png in web-zoom web-tiers; do
+    want=--min; [ "$png" = web-zoom ] && want=--max
+    lim=0.3; [ "$png" = web-zoom ] && lim=0.01
+    if python3 -P "$root/tests/tier_tint.py" "$out/$png.png" --box 0,0.1,1,1 "$want" "any=$lim" >"$work/tint.txt" 2>&1; then
+      pass "web: $png: $([ "$png" = web-zoom ] && echo "the atlas alone" || echo "the ground drawn from the tiers' tiles") ($(tail -1 "$work/tint.txt"))"
+    else
+      fail "web: $png: the tiers' tint" "$work/tint.txt"
+    fi
+  done
+fi
 
 finish

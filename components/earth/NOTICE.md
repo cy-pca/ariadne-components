@@ -23,6 +23,7 @@ businesses and the public.
 | `textures/clouds.jpg`, bottom half, blue: the clouds' texture | The Blue Marble (2002), clouds: `cloud_combined_2048.jpg` | NASA Goddard Space Flight Center; image by Reto Stöckli, enhancements by Robert Simmon |
 | `textures/moon_atlas.jpg`: the moon's colour (top two thirds) and height (bottom third) | NASA's CGI Moon Kit: `lroc_color_poles_2k.tif` (LRO LROC WAC colour) and `ldem_3_8bit.jpg` (LOLA elevation) | NASA's Scientific Visualization Studio (Ernie Wright), using Lunar Reconnaissance Orbiter data (LROC, LOLA) |
 | `frames/earth_*.jpg` | rendered from the scene above by `tools/render-frames.sh` | the textures' credits above |
+| the relief tiers' tiles (not files here: the `earth-relief-l1`, `-l2` and `-l3` cvcpkg packages, fetched at run time where the host's network reaches cvcpkg.org) | cut by `tools/make_tiles.py`, laid out as `textures/earth_atlas.jpg` is, from the same Blue Marble Next Generation maps and Black Marble 2016, and ETOPO 2022 (below: 60 arc-seconds for tiers 1 and 2, 30 for tier 3) | the credits of the atlas's rows above, and NOAA's below |
 
 ## NOAA's relief: ETOPO 2022
 
@@ -42,7 +43,11 @@ https://www.ncei.noaa.gov/products/etopo-global-relief-model.
 |---|---|---|---|---|
 | `ETOPO_2022_v1_60s_N90W180_surface.tif` | `https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/60s/60s_surface_elev_gtif/` | 21600 x 10800 | 465,969,062 | `9d27d4b8ea8e76977e2988bca667d7c8fa68b927355feffcddd6b4875a7fd08e` |
 
-The noaa-etopo-2022 cvcpkg package holds the same file.
+The noaa-etopo-2022 cvcpkg package holds the same file. The relief tiers' tier 3 is cut from the
+30 arc-second grid, `ETOPO_2022_v1_30s_N90W180_surface.tif` (`.../ETOPO2022/data/30s/30s_surface_elev_gtif/`,
+43200 x 21600 cells, 1,585,813,987 bytes, SHA-256
+`8630abc401cc6bdd30b507a68d3eb9eda5b65f5636f7199e4b1eefd476b5a9e2`), which the noaa-etopo-2022-30s
+package holds.
 
 The source files, as the nasa-earth-imagery cvcpkg package holds them (version 2026.12.20;
 `tools/refresh-clouds.py` brings its cloud days up to date):

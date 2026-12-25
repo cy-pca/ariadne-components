@@ -84,6 +84,7 @@ Given on the command line (or a `load:`'s `argv:`), and live afterwards under `e
 | `--spin S` | seconds a turn: 86400 is real time; 120 the SPA's spin (the clock then runs 720 times as fast, the sun and the moon with it); 0 holds it | 86400 |
 | `--clouds`, `--no-clouds` | the cloud layers | on |
 | `--weather S` | seconds a day of the clouds' weather takes; 0 holds it | 60 |
+| `--tiers`, `--no-tiers` | level of detail: the relief tiers, finer tiles of the ground low over it, fetched from cvcpkg the first time the view wants them, where the host's network reaches `https://cvcpkg.org`: the ground's, the sea floor's or the see-through sea's, as `--sea` has it | on |
 | `--live-clouds`, `--no-live-clouds` | today's clouds from NASA GIBS, where the host's network reaches `https://gibs.earthdata.nasa.gov` (and has `raster-paint`, after libcvc 4.0.21); else the packaged days | on |
 | `--glow`, `--no-glow` | the atmosphere's glow | on |
 | `--sea S` | `ocean`, the water's surface; `glass`, the sea floor at its depth under a see-through water surface, clear over the shelves and dark over the deep, with the sun's glint and the sky at a slant; or `floor`, the water taken away: the sea floor at its depth, coloured by it (teal shelves, blue slopes, the abyssal plains deep blue, the trenches violet) | `ocean` |
@@ -115,6 +116,18 @@ python3 tools/eclipses.py 2027 2031      # the eclipses by this ephemeris, solar
 **The zoom.** The mouse wheel's zoom is logarithmic over the ground: each notch takes a tenth off the camera's
 height above the ellipsoid, wherever the orbit's centre is, and the drag turns the view by less the
 lower the camera is, so the ground under the mouse keeps pace.
+
+**The relief tiers.** Low over the ground the atlas's 20 km texels give way to finer tiles of
+the ground, fetched as the view wants them (needs libcvc 4.0.22's `lod: { rungs }` ladders and
+`cvcpkg://` scene files; a host without them draws the atlas alone):
+
+| | The atlas alone (`--no-tiers`) | With the relief tiers |
+|---|---|---|
+| New Zealand, 1500 km up (tier 2 under the camera, tier 1 further off) | ![](img/earth-tiers-nz-1500-before.jpg) | ![](img/earth-tiers-nz-1500.jpg) |
+| New Zealand's Southern Alps, 400 km up | ![](img/earth-tiers-nz-400-before.jpg) | ![](img/earth-tiers-nz-400.jpg) |
+| The Himalaya, 400 km up (`--place 27.5,86.5`, 06:00 UTC) | ![](img/earth-tiers-himalaya-before.jpg) | ![](img/earth-tiers-himalaya.jpg) |
+
+(These pictures are from before the WGS 84 ground; the tiles now lie on the ellipsoid.)
 
 ## Hosts
 
@@ -234,22 +247,53 @@ granted by a shell or a host that wants to let it ask).
     faceted texel by texel.
   - The water stays flat for the glint. The sea is lighter over the shelves and darker over the
     deep, and its floor's slopes show through it, most where it is shallow.
+- **The relief tiers** give the zoom its detail: a quadtree of tiles just over the globe, turning
+  with it (the `tiers` node), each tier a cvcpkg data package cut by `tools/make_tiles.py`:
+
+  | Tier | Package | Tiles | A tile | A texel | Relief | Size |
+  |---|---|---|---|---|---|---|
+  | 1 | `earth-relief-l1` | 32 | 45 degrees | 4.9 km | ETOPO 2022, 60 arc-seconds | 7.3 MB |
+  | 2 | `earth-relief-l2` | 128 | 22.5 degrees | 2.5 km | the same | 18.9 MB |
+  | 3 | `earth-relief-l3` | 512 | 11.25 degrees | 1.2 km | ETOPO 2022, 30 arc-seconds | 47.7 MB |
+
+  - Each tile is laid out as the atlas is (the day map over the surface data, with a few texels
+    of margin) and drawn with the globe's own shaders (`E_TILE`), on a patch of the globe shipped
+    beside it. The patch is a cap of a sphere; the vertex shader puts it on the WGS 84 ellipsoid
+    at its points' geodetic latitudes, raises it by its own heights at true scale, and lifts it
+    640 to 800 m more (a finer tier higher; more than its facets sag), so the globe beneath,
+    whose heights are the atlas's smoothed ones, does not stand up through its valleys.
+  - Each tier 1 tile is a ladder (libcvc's `lod: { rungs }`): far off it draws nothing and the
+    atlas shows; nearer, the tile; nearer still, its four quarters (tier 2), each a ladder of its
+    own quarters (tier 3) and itself. The rungs' errors are the tiles' texel sizes, so a tile
+    gives way to its quarters once its texels would cover more than a couple of pixels.
+  - A rung's tiles are made the first time the view wants them, once their package is in (the
+    `cvcpkg://cy-pca/earth-relief-l<N>@<version>/...` files of its nodes); the coarser rung
+    draws meanwhile. Far off, as every framing but `close` and `zoom` is, nothing is fetched.
+  - The tiers are on by default where the host's network reaches cvcpkg.org (`bin/earth` and the
+    web page allow it). There are three sets of ladders, one for each `--sea`: `tiers` (the ocean's
+    tiles), `tiers_floor` (the sea floor's, `E_FLOOR`) and `tiers_glass` (the floor under
+    see-through water, `E_GLASS`), written by `tools/make_tiles.py nodes [--suffix _floor|_glass]`;
+    the one for the sea shown has a count of 1, the others 0. Without the network or with
+    `--no-tiers` every count is 0, so nothing is fetched and the atlas draws.
+  - A tile's look is the default's (relief 18, no grid): the look rides an animation of the
+    globe's colour, which the tiles, made from a prototype as the view wants them, can't follow.
+  - The day map in the tiles is NASA's 5400-texel one enlarged: the finer tiers' detail is the
+    relief's.
 - **The zoom** puts the orbit camera's centre on the place and works out its angles from the
   place's up and north every tick, with a small polynomial `atan2` (the DSL has none yet). Low over
   the ground the camera's clipping range is set rather than fitted, since the fitted one, sized to
   the sky, would cut the ground away. The cloud layers thin out there, the 2002 map being too
   coarse to look at from so close.
-  - The atlas is all the detail there is for now: finer tiers of ETOPO, packaged in cvcpkg and
-    fetched as the view needs them through libcvc's scene-graph LOD, are
-    [#7](https://github.com/cy-pca/ariadne-components/pull/7).
+  - Nearer the ground the relief tiers (above) take the atlas's place.
 
 ## Offline, and fresher clouds
 
 Everything the earth draws ships with it: the textures in this repository and its cvcpkg
 package, and their sources in the `nasa-earth-imagery` and `noaa-etopo-2022` packages. Where the
 host's network reaches NASA GIBS (`bin/earth`, `bin/earth.cmd` and the web page allow
-`https://gibs.earthdata.nasa.gov`, and no other origin), today's clouds come over the packaged
-days once they are in. A native host with no network draws the last cloud maps packaged, and one
+`https://gibs.earthdata.nasa.gov` and `https://cvcpkg.org`, and no other origin), today's clouds
+come over the packaged days once they are in, and the relief tiers come from cvcpkg.org when a
+close view first wants them (and stay in the host's data cache). A native host with no network draws the last cloud maps packaged, and one
 that loses it keeps the maps it has painted until it reaches GIBS again; `bin/earth --offline`
 asks for no network at all.
 
@@ -294,6 +338,13 @@ file's URL and checksum.
 - `tools/make_textures.py` remakes the textures from those files: the `nasa-earth-imagery`
   cvcpkg package's `share/nasa-earth-imagery`, and `noaa-etopo-2022`'s `share/noaa-etopo-2022`,
   given as `--etopo`.
+- `tools/make_tiles.py` cuts the relief tiers' tiles (`tiles --level N SRC ETOPO OUT`, from the
+  same NASA images and ETOPO's 60 arc-second grid for tiers 1 and 2, its 30 arc-second one,
+  `noaa-etopo-2022-30s`, for tier 3; under a minute, a minute and two and a half minutes, about
+  1.1 GB of memory, the GeoTIFF read a window at a time) and writes the tier 1 ladders into
+  `components/earth_view.ari` (`nodes`). The `earth-relief-l1`, `-l2` and `-l3` cvcpkg packages
+  (recipes in cy-pca/graphics-assets, published under cy-pca) hold the tiles; the component names
+  them by `cvcpkg://` at a pinned version, and the host fetches them at run time.
 - `tools/make_sphere.py` makes the sphere mesh, and `tools/render-frames.sh` the terminal frames
   from the scene.
 - The SPA's own textures had no licence and are not used.
