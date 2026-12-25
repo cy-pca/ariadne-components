@@ -248,9 +248,6 @@ def main():
                 flags.append(posixpath.normpath(posixpath.join(app_dir, flag)))
             elif flag not in flags or not flag.startswith("--") or flag == "--component-path":
                 flags.append(flag)
-        # what the shell page's host needs set for this component in particular (its args reach
-        # its own page only: a catalog application gets no argv)
-        flags.extend(comp.get("shell_flags", []))
     # the shell's Settings window, which opens on a first run, starts closed here, and its main
     # window is a gradient, not arigl's stage of grid and axes: a visitor comes for the components
     write_page(out, "shell", index, ari, {

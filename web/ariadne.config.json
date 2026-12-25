@@ -8,9 +8,7 @@
     "--component-path",
     "../../cvc"
   ],
-  "args": [
-    "--live-flip"
-  ],
+  "args": [],
   "preload": [
     "../../components/earth_view.ari",
     "../../components/earth/sphere.ply",
