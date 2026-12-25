@@ -25,8 +25,8 @@ full-window main view behind every window) and in a viewer window.
 | ![](img/earth-sunrise.jpg) | ![](img/earth-eclipse.jpg) | ![](img/earth-system.jpg) |
 | **ari** (FTXUI, no GL): the main window | **ari** (tvision): its window | **Close** (`--framing close`), the SPA's satellite view |
 | ![](img/earth-ari-main-window.jpg) | ![](img/earth-ari-tvision-window.jpg) | ![](img/earth-close.jpg) |
-| **The 2028-12-31 lunar eclipse** (`--framing moon`): the moon in the earth's shadow | **The sea floor** (`--sea floor --grid --no-clouds`): the water taken away | |
-| ![](img/earth-lunar-eclipse.jpg) | ![](img/earth-sea-floor.jpg) | |
+| **The 2028-12-31 lunar eclipse** (`--framing moon`): the moon in the earth's shadow | **The sea floor** (`--sea floor --grid --no-clouds`): the water taken away | **See-through water** (`--sea glass`): New Zealand's shelves and trenches |
+| ![](img/earth-lunar-eclipse.jpg) | ![](img/earth-sea-floor.jpg) | ![](img/earth-sea-glass.jpg) |
 | **Zoomed** (`--framing zoom --place -40,172 --altitude 2500`): New Zealand, its shelves and the trenches to its north-east | **Japan** (`--place 37,142 --altitude 2500`): its relief and the Japan Trench | **The same view before ETOPO**: the GEBCO bump map's steps |
 | ![](img/earth-zoom.jpg) | ![](img/earth-zoom-japan.jpg) | ![](img/earth-zoom-before.jpg) |
 
@@ -86,7 +86,7 @@ Given on the command line (or a `load:`'s `argv:`), and live afterwards under `e
 | `--weather S` | seconds a day of the clouds' weather takes; 0 holds it | 60 |
 | `--live-clouds`, `--no-live-clouds` | today's clouds from NASA GIBS, where the host's network reaches `https://gibs.earthdata.nasa.gov` (and has `raster-paint`, after libcvc 4.0.21); else the packaged days | on |
 | `--glow`, `--no-glow` | the atmosphere's glow | on |
-| `--sea S` | `ocean`, the water's surface; or `floor`, the water taken away: the sea floor at its depth, coloured by it (teal shelves, blue slopes, the abyssal plains deep blue, the trenches violet) | `ocean` |
+| `--sea S` | `ocean`, the water's surface; `glass`, the sea floor at its depth under a see-through water surface, clear over the shelves and dark over the deep, with the sun's glint and the sky at a slant; or `floor`, the water taken away: the sea floor at its depth, coloured by it (teal shelves, blue slopes, the abyssal plains deep blue, the trenches violet) | `ocean` |
 | `--relief X` | how many times the shading exaggerates the land's relief (the sea floor's a third of it; 0 shades it flat). The ground's shape is true scale either way | 18 |
 | `--grid`, `--no-grid` | lines of latitude and longitude: every 30° from afar, then 10, 5, 1 and 0.5 as the camera comes closer, a pixel wide; the equator and the prime meridian stronger | off |
 | `--moon`, `--no-moon` | the moon | on |
@@ -216,6 +216,15 @@ granted by a shell or a host that wants to let it ask).
   - **The sea floor** (`--sea floor`) is the same globe a second time (`globe_floor`, shown in
     the first one's place): the same splices with `E_FLOOR` defined, so the vertex shader puts the
     floor at its depth and the fragment shader colours it by its depth, the water taken away.
+  - **See-through water** (`--sea glass`) is the floor a third time (`globe_glass`, with `E_GLASS`
+    too), its fragment shader laying the water over it: the water's surface is the ellipsoid's,
+    and the deeper it is the bluer and the less of the floor shows, so the shelves and the reefs
+    are clear and the abyss dark; the sun's glint and the sky at a slant (Fresnel) on top. In the
+    floor's own shader, it has the floor's own coastline (each relief tier's, too) and nothing to
+    fight in depth.
+  - **The ground is a little further in depth** than its place (5e-4 of the clip range in its
+    vertex shader), so the low clouds 2.5 km up win the depth test where its triangles stand
+    steep to the view, near the limb and the poles.
   - **The look's parameters** ride the globe's colour, since a shader gets no uniforms of its own:
     a paused animation, `look`, sets its green to the relief shading's exaggeration over 40 and
     its blue to the grid on or off; the lighting uses the colour's red alone.

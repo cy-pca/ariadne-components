@@ -183,6 +183,14 @@ check_png "arigl: --sea floor --grid: the sea floor, coloured by its depth" "$ou
 check_not "arigl: ... with no shader error" "$out/earth-floor.log" "ERR|" "shader failed"
 shot earth-floor-lowmem CVCGL_LOWMEM_MAPPER=force -- "$comp" "${fixed[@]}" --sea floor --grid --no-clouds
 check_not "arigl: ... and through the low-memory mapper" "$out/earth-floor-lowmem.log" "ERR|" "Shader" "shader failed"
+# the sea floor under see-through water (--sea glass), zoomed over New Zealand's shelves: ocean blue
+# over a lit globe, in both mappers
+shot earth-glass -- "$comp" "${fixed[@]}" --sea glass --no-clouds --framing zoom --place -40,172 --altitude 2500
+check_png "arigl: --sea glass: the sea floor under see-through water" "$out/earth-glass.png" \
+  --box 0,0.06,1,1 --min-earth 0.6 --min-blue 0.2 --max-corner -1
+check_not "arigl: ... with no shader error" "$out/earth-glass.log" "ERR|" "shader failed"
+shot earth-glass-lowmem CVCGL_LOWMEM_MAPPER=force -- "$comp" "${fixed[@]}" --sea glass --no-clouds
+check_not "arigl: ... and through the low-memory mapper" "$out/earth-glass-lowmem.log" "ERR|" "Shader" "shader failed"
 shot earth-close -- "$comp" "${fixed[@]}" --framing close
 check_png "arigl: --framing close, the satellite's view" "$out/earth-close.png" \
   --box 0,0.3,1,1 --min-earth 0.15 --max-corner -1
