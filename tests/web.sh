@@ -65,7 +65,11 @@ print(f"cloud over the north {north:.3f}, over the south {south:.3f}")
 sys.exit(0 if north > 0.25 and north > 2.5 * south else 1)
 EOF
   if [ $? = 0 ]; then pass "web: today's clouds in the packaged days' place ($(tail -1 "$work/hemi.txt"))"
-  else fail "web: today's clouds are not drawn" "$work/hemi.txt"; fi
+  else
+    # what the page said about them (its console: the document's warnings, the host's errors)
+    grep -i -E 'warn|error|live|raster|paint|stream' "$out/web-console.txt" | head -30 >>"$work/hemi.txt"
+    fail "web: today's clouds are not drawn" "$work/hemi.txt"
+  fi
 fi
 
 # zoomed, the page's own arguments (?arg=) passed on to the globe: low over New Zealand
