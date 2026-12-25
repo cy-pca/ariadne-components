@@ -50,8 +50,9 @@ arigl --shell apps/catalog.json             # the same, by hand: Apps > Earth
 
 In a browser: `web/stage.sh <prefix>/share/arigl-web OUT` lays arigl-web's page beside the
 documents, with `web/ariadne.config.json` (the app, the files it fetches beside it, and
-`--net-allow https://gibs.earthdata.nasa.gov` for today's clouds); serve OUT and open it
-(`ari.html` for the terminal page).
+`--net-allow https://gibs.earthdata.nasa.gov` for today's clouds and `--net-allow
+https://cvcpkg.org` for the relief tiers); serve OUT and open it (`ari.html` for the terminal
+page).
 
 In the shell, Earth opens in its viewer window. Its application menu's *Show in the main view*
 makes it the shell's main screen, and *Show in a window* (or Escape held for a second) puts it
