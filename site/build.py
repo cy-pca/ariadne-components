@@ -134,7 +134,7 @@ def render_component(comp, repo):
     out.append('</dl></div>')
     out.append('</div>')
     out.append(f'<p class="links"><a href="{esc(repo)}/blob/main/{esc(comp["document"])}">'
-               f'the document</a><span class="sep">/</span><a href="{esc(repo)}#{esc(slug)}">README</a>'
+               f'the document</a><span class="sep">/</span><a href="{esc(repo)}/blob/main/docs/{esc(slug)}.md">documentation</a>'
                f'<span class="sep">/</span><a href="{esc(repo)}/blob/main/{esc(comp["credits"])}">'
                f'assets and credits</a></p>')
     out.append('</section>')
