@@ -244,7 +244,7 @@ granted by a shell or a host that wants to let it ask).
     (1 - t)^3.5 at transparency t; over it the sea's own colour, the glint and the sky. In the
     floor's own shader, it has the floor's own coastline (each relief tier's, too) and nothing to
     fight in depth. The transparency reaches its shader in the look's colour (the look animation's
-    segments, in twentieths).
+    segments, in twentieths), as it reaches the relief tiers' tiles (below).
   - **The ground is a little further in depth** than its place (5e-4 of the clip range in its
     vertex shader), so the low clouds 2.5 km up win the depth test where its triangles stand
     steep to the view, near the limb and the poles.
@@ -282,13 +282,20 @@ granted by a shell or a host that wants to let it ask).
   - The tiers are on by default where the host's network reaches cvcpkg.org (`bin/earth` and the
     web page allow it). There are three sets of ladders, one for each of the sea's three ways (by
     the transparency: 0, between, 100): `tiers` (the ocean's tiles), `tiers_floor` (the sea floor's,
-    `E_FLOOR`) and `tiers_glass` (the floor under see-through water, `E_GLASS`, at 60: a tile, made
-    as the view wants it, can't follow the look), written by
+    `E_FLOOR`) and `tiers_glass` (the floor under see-through water, `E_GLASS`), written by
     `tools/make_tiles.py nodes [--suffix _floor|_glass]`;
     the one for the sea shown has a count of 1, the others 0. Without the network or with
     `--no-tiers` every count is 0, so nothing is fetched and the atlas draws.
-  - A tile's look is the default's (relief 18, no grid): the look rides an animation of the
-    globe's colour, which the tiles, made from a prototype as the view wants them, can't follow.
+  - The tiles wear the globe's look: the relief shading's exaggeration, the grid and the water's
+    transparency, as the controls set them.
+    - The `look` animation has tracks for the tiles' node ids (`t`, and `q0` to `q3`), with the
+      see-through globe's keys, which the ocean's and the floor's tiles read as the globe does.
+    - libcvc applies a paused animation only when its time changes, and a tile LOD makes later
+      starts in its prototype's colour. So while the tiers are on, `earth-low` puts the look a hair
+      (1e-7 s) on or back every sixth tick (`fx.look_nudge`), and a new tile takes it within six
+      ticks.
+    - A tile's texture coordinates are its picture's, so the grid takes its latitude and longitude
+      from its points' directions, as its patch is laid. Its lines fall within a pixel of the globe's.
   - The day map in the tiles is NASA's 5400-texel one enlarged: the finer tiers' detail is the
     relief's.
 - **The zoom** puts the orbit camera's centre on the place and works out its angles from the

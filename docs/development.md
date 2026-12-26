@@ -27,6 +27,8 @@ And the relief tiers, from a stand-in for the cvcpkg registry on 127.0.0.1
 from the committed atlas with each tier's day map tinted (`tests/tier_tint.py` measures the tints):
 - far off nothing is asked of it; zoomed, the ground is drawn from the tiers' tiles; 300 km up,
   tier 3's are under the camera; in both mappers;
+- the tiles wear the globe's look: at a transparency of 80 their sea is the globe's at 80, not
+  60's, and at `--relief 0` their ground is shaded flat;
 - `--no-tiers`, a network that doesn't reach cvcpkg.org and a registry without the packages leave
   the atlas, and the first two ask it nothing.
 

@@ -22,9 +22,10 @@
 #     and ari change nothing; and from GIBS itself when it can be reached (skipped when not);
 #     the relief tiers: from a stand-in for the cvcpkg registry on 127.0.0.1
 #     (tests/registry_standin.py, tinted tiles cut from the atlas), nothing fetched far off, the
-#     zoom's ground drawn from their tiles, tier 3 low down, in both mappers; --no-tiers, a network
-#     that doesn't reach cvcpkg.org and a registry without the packages leave the atlas, and a
-#     registry with tier 1 alone draws tier 1, each missing package asked for once;
+#     zoom's ground drawn from their tiles, tier 3 low down, in both mappers, the tiles wearing the
+#     look (the transparency, the relief); --no-tiers, a network that doesn't reach cvcpkg.org and a
+#     registry without the packages leave the atlas, and a registry with tier 1 alone draws tier 1,
+#     each missing package asked for once;
 #  3. arigl, the app: the globe as the main screen;
 #  4. the Ariadne shell (libcvc's shell.ari, in arigl): Earth from the catalog in its viewer
 #     window, and as the shell's main screen;
@@ -420,7 +421,7 @@ tier_shot tiers-low -- "$comp" "${fixed[@]}" "${zoom[@]}" --altitude 300
 tint "the relief tiers, 300 km up: tier 3 under the camera" "$out/tiers-low.png" \
   --box 0.3,0.45,0.7,0.95 --min 3=0.3 --max 1=0.02 --max 2=0.02
 check "... tier 3's package asked for" "$out/tiers-requests.txt" "/v1/packages/earth-relief-l3/latest?"
-# the sea floor's and the see-through sea's own tiers (tiers_floor, tiers_glass): tier 3 under the
+# the sea floor's and the see-through sea's own tiers (tiers_floor; tiers_glass at 60): tier 3 under the
 # camera there too, the land's tint the same, in their shaders
 for sea in floor glass; do
   tier_shot tiers-$sea -- "$comp" "${fixed[@]}" "${zoom[@]}" --altitude 300 --sea $sea --no-clouds
@@ -428,6 +429,46 @@ for sea in floor glass; do
     --box 0.3,0.45,0.7,0.95 --min 3=0.2 --max 1=0.02 --max 2=0.02
   check_not "... with no shader error" "$out/tiers-$sea.log" "ERR|" "shader failed"
 done
+# ... and the tiles wear the look as the globe does (the look animation, nudged for the tiles LOD
+# makes later). At 80 the see-through sea's tiles are the globe's at 80, not 60's (where every one
+# was before): the stand-in's tiles are the atlas's, so they draw the sea as the globe does, and over
+# the pixels the two transparencies draw differently they're much nearer the globe's at 80.
+glass=("${fixed[@]}" "${zoom[@]}" --altitude 800 --no-clouds)
+tier_shot tiers-glass-80 -- "$comp" "${glass[@]}" --transparency 80
+tier_shot tiers-glass-80-flat -- "$comp" "${glass[@]}" --transparency 80 --relief 0
+shot glass-80 -- --frames 60 "$comp" "${glass[@]}" --transparency 80 --no-tiers
+shot glass-60 -- --frames 60 "$comp" "${glass[@]}" --transparency 60 --no-tiers
+if python3 -P - "$out/tiers-glass-80.png" "$out/glass-80.png" "$out/glass-60.png" >"$work/glass.txt" 2>&1 <<'EOF'
+import sys, numpy as np
+from PIL import Image
+tiles, at, was = (np.asarray(Image.open(p).convert("RGB")).astype(float) for p in sys.argv[1:4])
+h, w, _ = tiles.shape
+keep = np.zeros((h, w), bool)
+keep[int(0.08 * h):, :int(0.88 * w)] = True           # not the menu bar or the controls' button
+sea = (np.abs(at - was).sum(2) > 30) & keep
+d_at, d_was = (np.abs(tiles - g).sum(2)[sea].mean() / 3 for g in (at, was))
+print(f"{sea.mean():.2f} of the view; from the globe's at 80 {d_at:.1f}, at 60 {d_was:.1f}")
+sys.exit(0 if sea.mean() > 0.2 and d_at < 0.5 * d_was else 1)
+EOF
+then pass "the see-through sea's tiers at 80: their sea is the globe's at 80, not 60's ($(tail -1 "$work/glass.txt"))"
+else fail "the see-through sea's tiers at 80: their sea isn't the globe's" "$work/glass.txt"; fi
+check_not "... with no shader error" "$out/tiers-glass-80.log" "ERR|" "shader failed"
+# ... and --relief 0 shades their ground flat: over the land it differs from the default's 18 (it
+# didn't when the tiles' look was fixed)
+if python3 -P - "$out/tiers-glass-80-flat.png" "$out/tiers-glass-80.png" "$out/glass-80.png" "$out/glass-60.png" >"$work/flat.txt" 2>&1 <<'EOF'
+import sys, numpy as np
+from PIL import Image
+flat, shaded, at, was = (np.asarray(Image.open(p).convert("RGB")).astype(float) for p in sys.argv[1:5])
+h, w, _ = flat.shape
+keep = np.zeros((h, w), bool)
+keep[int(0.08 * h):, :int(0.88 * w)] = True
+land = (np.abs(at - was).sum(2) <= 30) & keep        # what the transparency doesn't change
+d = np.abs(flat - shaded).sum(2)[land].mean() / 3
+print(f"{land.mean():.2f} of the view; relief 0 against 18 there {d:.2f}")
+sys.exit(0 if land.mean() > 0.1 and d > 1.0 else 1)
+EOF
+then pass "the tiers at --relief 0: their ground shaded flat, as the globe's ($(tail -1 "$work/flat.txt"))"
+else fail "the tiers at --relief 0: their ground's shading didn't change" "$work/flat.txt"; fi
 tier_shot tiers-lowmem CVCGL_LOWMEM_MAPPER=force -- "$comp" "${fixed[@]}" "${zoom[@]}"
 tint "the relief tiers through WebGL2's low-memory mapper" "$out/tiers-lowmem.png" --box 0,0.06,1,1 --ground --min any=0.15
 check_not "... with no shader error" "$out/tiers-lowmem.log" "ERR|" "Shader" "shader failed"
