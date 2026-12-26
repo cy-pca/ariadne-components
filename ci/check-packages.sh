@@ -38,6 +38,8 @@ for f in bin/earth bin/earth.cmd bin/speech bin/speech.cmd share/ariadne-compone
          share/ariadne-components/components/earth/frames/earth_0.jpg \
          share/ariadne-components/components/earth/frames/earth_23.jpg \
          share/libcvc/ariadne/components/ariadne-components/earth/frames/earth_0.jpg \
+         share/ariadne-components/components/earth/icons/earth-16.png \
+         share/libcvc/ariadne/components/ariadne-components/earth/icons/earth-16.png \
          share/doc/ariadne-components/NOTICE-earth.md; do
   [ -e "$prefix/$f" ] || missing="$missing $f"
 done

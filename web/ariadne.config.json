@@ -67,6 +67,13 @@
     "../../cvc/components/ariadne-components/earth/frames/earth_20.jpg",
     "../../cvc/components/ariadne-components/earth/frames/earth_21.jpg",
     "../../cvc/components/ariadne-components/earth/frames/earth_22.jpg",
-    "../../cvc/components/ariadne-components/earth/frames/earth_23.jpg"
+    "../../cvc/components/ariadne-components/earth/frames/earth_23.jpg",
+    "../../components/earth/icons/earth-16.png",
+    "../../components/earth/icons/earth-24.png",
+    "../../components/earth/icons/earth-32.png",
+    "../../components/earth/icons/earth-48.png",
+    "../../components/earth/icons/earth-64.png",
+    "../../components/earth/icons/earth-128.png",
+    "../../components/earth/icons/earth-256.png"
   ]
 }

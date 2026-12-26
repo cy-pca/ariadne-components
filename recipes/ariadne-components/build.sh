@@ -23,7 +23,8 @@ find "${SHARE}" -type f -exec chmod 0644 {} +
 # init: and on_tick:), so it's a copy, its scene's files (a source file, a texture) and the
 # picture it asks to set pointed back at share/ariadne-components/components/. Its terminal
 # frames are copied beside it too: an image: in a mounted document finds them only by cvc://
-# (components/earth_view.ari, "The terminal's frames").
+# (components/earth_view.ari, "The terminal's frames"); and its icons, which meta.icons names
+# beside the document.
 up=../../../../ariadne-components/components
 for f in "${SRC}"/components/*.ari; do
   name=$(basename "$f")
@@ -32,7 +33,7 @@ for f in "${SRC}"/components/*.ari; do
     -e "s#(\"image\\.src\" \")([a-z_]+/)#\\1${up}/\\2#" \
     "$f" >"${CVC}/${name}"
 done
-for d in "${SRC}"/components/*/frames; do
+for d in "${SRC}"/components/*/frames "${SRC}"/components/*/icons; do
   [ -d "$d" ] || continue
   rel=${d#"${SRC}/components/"}
   install -d "${CVC}/${rel}"

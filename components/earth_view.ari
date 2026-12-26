@@ -100,6 +100,15 @@ meta:
   name: Earth
   min_libcvc: "4.0.22"
   description: The earth and the moon under the sun, where they are now, as a main view or in a viewer window.
+  # the icon a shell draws beside its name (Apps, the launcher): tools/make_icons.py
+  icons:
+    - { src: earth/icons/earth-16.png, size: 16 }
+    - { src: earth/icons/earth-24.png, size: 24 }
+    - { src: earth/icons/earth-32.png, size: 32 }
+    - { src: earth/icons/earth-48.png, size: 48 }
+    - { src: earth/icons/earth-64.png, size: 64 }
+    - { src: earth/icons/earth-128.png, size: 128 }
+    - { src: earth/icons/earth-256.png, size: 256 }
 
 requires:
   - name: gl.scene                  # the globe; without it, the pre-rendered globe (below)
