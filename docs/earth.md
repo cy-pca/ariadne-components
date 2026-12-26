@@ -122,6 +122,9 @@ at once. The zoom framing's wheel is the orbit camera's own, gliding: its distan
 near enough, so its notches are a tenth of it at any height. The drag turns the view by less the
 lower the camera is, so the ground under the mouse keeps pace. The wheel stops 2 km up, under the
 low clouds (2.5 km).
+The controls' *Camera height* is that height: over the WGS 84 ellipsoid (sea level, not the hills
+and mountains), on the line from the earth's centre to the eye, to a tenth of a km below 100 km and
+in whole km above.
 
 **The relief tiers.** Low over the ground the atlas's 20 km texels give way to finer tiles of
 the ground, fetched as the view wants them (needs libcvc 4.0.22's `lod: { rungs }` ladders and
