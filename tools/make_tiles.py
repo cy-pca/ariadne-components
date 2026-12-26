@@ -46,7 +46,21 @@ relief's.
 `# tiers: begin` and `# tiers: end` lines: a ladder per tier 1 tile, its rungs (finest first) its
 four quarters, itself, and a stand-in that draws nothing, with its bounds; each quarter a ladder of
 its own quarters and itself. The errors are the tiles' texel sizes on the unit globe, so a tile gives
-way to its quarters once its texels would be more than the host's few pixels.
+way to its quarters once its texels would be more than the host's few pixels. The document has
+three sets of them, one for each way the sea is drawn:
+
+    python3 tools/make_tiles.py nodes                             # tiers: the ocean's
+    python3 tools/make_tiles.py nodes --suffix _floor             # tiers_floor: the sea floor's
+    python3 tools/make_tiles.py nodes --suffix _glass --pass b --tile-material 'color: [1, 0.45, "{b}"]'
+                                                                  # tiers_glass: under see-through water
+
+With --suffix the ladders use that set's prototypes (tier2_floor and tier_tile_floor). The
+see-through sea's set is itself a prototype, tiers_glass_set, instanced once for each tenth of the
+water's transparency, since a tile can't follow the look: its arg b is the tiles' colour's blue
+(0.45 of the transparency). --pass b hands it on to every tier2_glass, and --tile-material gives
+tier 1's own tiles that colour over tier_tile_glass's (tier2_glass gives its tiles theirs). A
+material at the use, rather than an arg of the tile, keeps the tiles' expansions the same in every
+step, so the loader checks each once.
 
 Needs Pillow and NumPy. The output is deterministic for the same inputs.
 """
@@ -409,13 +423,17 @@ def bounds(level, row, col):
     return [num(x) for x in list(lo) + list(hi)]
 
 
-def nodes_text(indent, suffix=""):
+def nodes_text(indent, suffix="", passed=(), tile_material=""):
     """The tiers node's children: tier 1's ladders (the module docstring), each in its tile's own
     frame, its tile and quarters turned back. The tier2 prototype in the document is the quarters'
     ladder (its error is texel(2)): its args are its name, the turn back to the globe for what it
     draws (ix, iy, iz) and its box (x0 .. z1). With SUFFIX the ladders use the prototypes of that
-    name (tier2_floor and tier_tile_floor: the sea floor's)."""
+    name (tier2_floor and tier_tile_floor: the sea floor's). Each arg in PASSED, the enclosing
+    prototype's, is handed on to every tier2 as itself (b: "{b}"), and TILE_MATERIAL, a flow
+    mapping's keys, is the material tier 1's own tiles wear over tier_tile's."""
     pad = " " * indent
+    more = "".join(f", {k}: \"{{{k}}}\"" for k in passed)
+    mat = f", material: {{ {tile_material} }}" if tile_material else ""
     e1, e0 = f"{texel(1):.6f}", f"{2 * math.pi / ATLAS_TEXELS:.6f}"
     out = [f"{pad}# tools/make_tiles.py nodes writes these, tier 1's ladders: each tile's rungs its",
            f"{pad}# quarters (tier2: tier 3's tiles, or itself), itself, and nothing (the atlas shows).",
@@ -440,11 +458,11 @@ def nodes_text(indent, suffix=""):
                     f"{pad}            use: tier2{suffix}",
                     f"{pad}            transform: {{ rotation: {rot(r1.T @ f2)} }}",
                     f"{pad}            args: {{ name: {name}_{q}, ix: \"{ix}\", iy: \"{iy}\", iz: \"{iz}\", "
-                    f"x0: \"{x0}\", y0: \"{y0}\", z0: \"{z0}\", x1: \"{x1}\", y1: \"{y1}\", z1: \"{z1}\" }}"]
+                    f"x0: \"{x0}\", y0: \"{y0}\", z0: \"{z0}\", x1: \"{x1}\", y1: \"{y1}\", z1: \"{z1}\"{more} }}"]
         out += [f"{pad}      - error_m: {e1}",
                 f"{pad}        nodes:",
                 f"{pad}          - {{ node: t, use: tier_tile{suffix}, transform: {{ rotation: {rot(r1.T)} }}, "
-                f"args: {{ lvl: \"1\", name: {name} }} }}",
+                f"args: {{ lvl: \"1\", name: {name} }}{mat} }}",
                 f"{pad}      - {{ error_m: {e0}, nodes: [{{ node: none, type: group }}] }}"]
     return "\n".join(out) + "\n"
 
@@ -464,7 +482,7 @@ def write_nodes(a):
     except StopIteration:
         sys.exit(f"make_tiles: {a.doc} has no '{marker(BEGIN, a.suffix)}' and '{marker(END, a.suffix)}' lines")
     indent = len(lines[b]) - len(lines[b].lstrip())
-    body = nodes_text(indent, a.suffix)
+    body = nodes_text(indent, a.suffix, a.passed, a.tile_material)
     new = "".join(lines[:b + 1]) + body + "".join(lines[e:])
     if new != text:
         with open(a.doc, "w", encoding="utf-8") as f:
@@ -487,6 +505,12 @@ def main():
     n.add_argument("doc", nargs="?", default=DOC)
     n.add_argument("--suffix", default="", help="the ladders between '# tiers<SUFFIX>: begin' and its end, using "
                    "prototypes tier2<SUFFIX> and tier_tile<SUFFIX> (_floor: the sea floor's)")
+    n.add_argument("--pass", dest="passed", action="append", default=[], metavar="ARG",
+                   help="an arg of the prototype the ladders are in, handed on to each tier2<SUFFIX> "
+                   "(repeatable; _glass: b)")
+    n.add_argument("--tile-material", default="", metavar="KEYS",
+                   help="a material tier 1's tiles wear over tier_tile<SUFFIX>'s, as a flow mapping's keys "
+                   "(_glass: 'color: [1, 0.45, \"{b}\"]')")
     a = p.parse_args()
     if a.cmd == "tiles":
         make_tiles(a)

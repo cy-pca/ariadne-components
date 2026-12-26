@@ -154,7 +154,15 @@ state:
   fx.tiers: "0"                     # the relief tiers' node's count: 1 while they are on (0 takes
                                     # them out, so nothing of theirs is fetched)
   fx.tiers_floor: "0"               # ... the sea floor's (--sea floor)
-  fx.tiers_glass: "0"               # ... the see-through sea's (--sea glass)
+  fx.tiers_glass_10: "0"            # ... the see-through sea's, one for each tenth of the water's
+  fx.tiers_glass_20: "0"            # transparency (10 to 90 percent): 1 for the one nearest it
+  fx.tiers_glass_30: "0"
+  fx.tiers_glass_40: "0"
+  fx.tiers_glass_50: "0"
+  fx.tiers_glass_60: "0"
+  fx.tiers_glass_70: "0"
+  fx.tiers_glass_80: "0"
+  fx.tiers_glass_90: "0"
   fx.glow: "0"                      # the glow's (0 hides it)
   fx.shaders: "0"                   # 1 where the document's shaders run (the shadow, the halo)
   fx.moon_d: "0.5"                  # the moon's real distance, (earth radii - 50) / 20: the shadow's
@@ -525,12 +533,14 @@ functions: |
     (state-set "fx.sea_floor" (if (= sea "floor") "1" "0"))
     (state-set "fx.sea_glass" (if (= sea "glass") "1" "0"))
     ; the relief tiers: the ocean's, the sea floor's or the see-through sea's (their tiles wear
-    ; the shaders of the ground they stand for; the see-through sea's at 60, since a tile, made as
-    ; the view wants it, can't follow the look)
+    ; the shaders of the ground they stand for; the see-through sea's those of the tenth of the
+    ; transparency nearest the slider, since a tile, made as the view wants it, can't follow the look)
     (set due (earth-tiers-due))
     (state-set "fx.tiers" (if (and due (= sea "ocean")) "1" "0"))
     (state-set "fx.tiers_floor" (if (and due (= sea "floor")) "1" "0"))
-    (state-set "fx.tiers_glass" (if (and due (= sea "glass")) "1" "0"))
+    (set step (if due (earth-glass-step level) 0))
+    (for p (list 10 20 30 40 50 60 70 80 90)
+      (state-set (string.join (list "fx.tiers_glass_" (str p)) "") (if (= p step) "1" "0")))
     (earth-look)
     (state-set "fx.applied" (earth-signature)))
   ; Whether the relief tiers are on: by the settings, where the host's network reaches cvcpkg.org,
@@ -551,6 +561,11 @@ functions: |
   ; The water's transparency (earth.transparency, percent) in twentieths, 0 to 20.
   (defun earth-water-level ()
     (int (+ (/ (math.clamp (num "earth.transparency" 0.0) 0.0 100.0) 5.0) 0.5)))
+  ; The see-through sea's tiers for water LEVEL twentieths see-through: the tenth nearest it, in
+  ; percent (10 to 90; a twentieth between two tenths takes the upper), or 0 where the water is
+  ; opaque (0) or taken away (20), which have tiers of their own.
+  (defun earth-glass-step (level)
+    (if (or (<= level 0) (>= level 20)) 0 (* 10 (int (math.min 9 (int (/ (+ level 1) 2)))))))
   ; Whether to start the program that keeps today's clouds (live.program): where the scene's
   ; shaders run, with the clouds and today's clouds on, the host's network reaching GIBS, and
   ; raster-paint there to paint them; once, and again if a round is five minutes overdue (the
@@ -631,10 +646,11 @@ functions: |
     (state-set "graphics.root.children.earth.children.globe.matrix" (turn-key ct st 1.0))
     (state-set "graphics.root.children.earth.children.globe_floor.matrix" (turn-key ct st 1.0))
     (state-set "graphics.root.children.earth.children.globe_glass.matrix" (turn-key ct st 1.0))
-    ; the relief tiers turn with the ground (their nodes are tiers_0 and the rest, the counts' one copies)
+    ; the relief tiers turn with the ground (their nodes are tiers_0 and tiers_floor_0, the counts'
+    ; one copies, and the see-through sea's group, tiers_glass)
     (state-set "graphics.root.children.earth.children.tiers_0.matrix" (turn-key ct st 1.0))
     (state-set "graphics.root.children.earth.children.tiers_floor_0.matrix" (turn-key ct st 1.0))
-    (state-set "graphics.root.children.earth.children.tiers_glass_0.matrix" (turn-key ct st 1.0))
+    (state-set "graphics.root.children.earth.children.tiers_glass.matrix" (turn-key ct st 1.0))
     ; the packaged clouds drift east over the ground, the low ones (about 2.5 km up) 15% of its
     ; turn, the cirrus (10 km) 30%
     (set days (/ (- when (float (state-get "earth.t_start"))) 86400.0))
@@ -1108,16 +1124,39 @@ tests:
     (is "fx.sea_ocean" "1")
     (is "fx.sea_floor" "0")
     (near "animations.look.time" 0.45 1e-9)
-    ; between: the floor, and over it water as see-through as the slider has it, in twentieths
+    ; between: the floor, and over it water as see-through as the slider has it, in twentieths;
+    ; the relief tiers (where they're on) the tenth nearest it, 40, and no other
     (state-set "earth.transparency" "37")
     (applied)
     (is "fx.sea_ocean" "0")
     (is "fx.sea_floor" "0")
     (is "fx.sea_glass" "1")
     (near "animations.look.time" 7.45 1e-9)
+    (is "fx.tiers_glass_40" (if (earth-tiers-due) "1" "0"))
+    (for p (list 10 20 30 50 60 70 80 90)
+      (is (string.join (list "fx.tiers_glass_" (str p)) "") "0"))
     (state-set "earth.transparency" "0")
     (applied)
     (is "fx.sea_glass" "0")
+    (is "fx.tiers_glass_40" "0")
+
+  # The see-through sea's relief tiers, a set for each tenth of the transparency: the one nearest
+  # the slider's twentieth (one between two tenths takes the upper), 10 to 90, and none at 0 or 100,
+  # which have tiers of their own.
+  the_see_through_tiers_go_by_tenths: |
+    (defun is (level want)
+      (assert (= (earth-glass-step level) want)
+              (string.join (list "level" (str level) "takes" (str (earth-glass-step level)) "not" (str want)) " ")))
+    (is 0 0)
+    (is 1 10)
+    (is 2 10)
+    (is 3 20)
+    (is 7 40)
+    (is 12 60)
+    (is 13 70)
+    (is 18 90)
+    (is 19 90)
+    (is 20 0)
 
   the_weathers_speed: |
     (defun ticks (n) (set g (+ (int (state-get "earth.ticks")) n)) (while (< (int (state-get "earth.ticks")) g) (sleep 0.05)))
@@ -4015,881 +4054,24 @@ scene:
                       - { node: t, use: tier_tile_floor, transform: { rotation: [170.99283, 20.70481, -24.14867] }, args: { lvl: "1", name: r3c7 } }
                   - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
             # tiers_floor: end
-        # ... and the see-through sea's (--sea glass): tier_tile_glass (fx.tiers_glass).
+        # ... and the see-through sea's (the transparency between 0 and 100): tiers_glass_set, once
+        # for each tenth of the transparency, 10 to 90 percent. A tile, made as the view wants it,
+        # can't follow the look, so each step's tiles wear their own (B, the blue of their colour),
+        # and the step nearest the slider has a count of 1, the others 0 (fx.tiers_glass_10 ..
+        # _90), so only its ladders are made. This group turns with the ground; its steps don't
+        # repeat within one (a repeat can't nest).
         - node: tiers_glass
           type: group
-          repeat: fx.tiers_glass
           children:
-            # tiers_glass: begin
-            # tools/make_tiles.py nodes writes these, tier 1's ladders: each tile's rungs its
-            # quarters (tier2: tier 3's tiles, or itself), itself, and nothing (the atlas shows).
-            # Each ladder is turned to its tile's centre, so its box is tight; what it draws is
-            # turned back.
-            - node: r0c0
-              transform: { rotation: [0, 22.5, -157.5] }
-              lod:
-                bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [4.35934, -10.829, -11.23367] }
-                        args: { name: r0c0_0, ix: "-2.2223", iy: "11.0311", iz: "168.53538", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-4.35934, -10.829, 11.23367] }
-                        args: { name: r0c0_1, ix: "-6.30616", iy: "9.33529", iz: "145.73461", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [4.37112, 11.60739, -9.53199] }
-                        args: { name: r0c0_2, ix: "-7.42692", iy: "33.0175", iz: "166.546", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-4.37112, 11.60739, 9.53199] }
-                        args: { name: r0c0_3, ix: "-20.36594", iy: "27.51235", iz: "141.21424", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [-9.00717, 20.70481, 155.85133] }, args: { lvl: "1", name: r0c0 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r0c1
-              transform: { rotation: [0, 22.5, -112.5] }
-              lod:
-                bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [4.35934, -10.829, -11.23367] }
-                        args: { name: r0c1_0, ix: "-9.39111", iy: "6.22231", iz: "123.23842", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-4.35934, -10.829, 11.23367] }
-                        args: { name: r0c1_1, ix: "-11.03919", iy: "2.18122", iz: "101.03919", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [4.37112, 11.60739, -9.53199] }
-                        args: { name: r0c1_2, ix: "-29.05525", iy: "17.97839", iz: "119.05525", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-4.37112, 11.60739, 9.53199] }
-                        args: { name: r0c1_3, ix: "-33.23842", iy: "6.22231", iz: "99.39111", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [-20.94102, 8.42106, 110.94102] }, args: { lvl: "1", name: r0c1 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r0c2
-              transform: { rotation: [0, 22.5, -67.5] }
-              lod:
-                bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [4.35934, -10.829, -11.23367] }
-                        args: { name: r0c2_0, ix: "-11.03919", iy: "-2.18122", iz: "78.96081", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-4.35934, -10.829, 11.23367] }
-                        args: { name: r0c2_1, ix: "-9.39111", iy: "-6.22231", iz: "56.76158", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [4.37112, 11.60739, -9.53199] }
-                        args: { name: r0c2_2, ix: "-33.23842", iy: "-6.22231", iz: "80.60889", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-4.37112, 11.60739, 9.53199] }
-                        args: { name: r0c2_3, ix: "-29.05525", iy: "-17.97839", iz: "60.94475", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [-20.94102, -8.42106, 69.05898] }, args: { lvl: "1", name: r0c2 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r0c3
-              transform: { rotation: [0, 22.5, -22.5] }
-              lod:
-                bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [4.35934, -10.829, -11.23367] }
-                        args: { name: r0c3_0, ix: "-6.30616", iy: "-9.33529", iz: "34.26539", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-4.35934, -10.829, 11.23367] }
-                        args: { name: r0c3_1, ix: "-2.2223", iy: "-11.0311", iz: "11.46462", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [4.37112, 11.60739, -9.53199] }
-                        args: { name: r0c3_2, ix: "-20.36594", iy: "-27.51235", iz: "38.78576", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-4.37112, 11.60739, 9.53199] }
-                        args: { name: r0c3_3, ix: "-7.42692", iy: "-33.0175", iz: "13.454", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [-9.00717, -20.70481, 24.14867] }, args: { lvl: "1", name: r0c3 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r0c4
-              transform: { rotation: [0, 22.5, 22.5] }
-              lod:
-                bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [4.35934, -10.829, -11.23367] }
-                        args: { name: r0c4_0, ix: "2.2223", iy: "-11.0311", iz: "-11.46462", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-4.35934, -10.829, 11.23367] }
-                        args: { name: r0c4_1, ix: "6.30616", iy: "-9.33529", iz: "-34.26539", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [4.37112, 11.60739, -9.53199] }
-                        args: { name: r0c4_2, ix: "7.42692", iy: "-33.0175", iz: "-13.454", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-4.37112, 11.60739, 9.53199] }
-                        args: { name: r0c4_3, ix: "20.36594", iy: "-27.51235", iz: "-38.78576", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [9.00717, -20.70481, -24.14867] }, args: { lvl: "1", name: r0c4 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r0c5
-              transform: { rotation: [0, 22.5, 67.5] }
-              lod:
-                bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [4.35934, -10.829, -11.23367] }
-                        args: { name: r0c5_0, ix: "9.39111", iy: "-6.22231", iz: "-56.76158", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-4.35934, -10.829, 11.23367] }
-                        args: { name: r0c5_1, ix: "11.03919", iy: "-2.18122", iz: "-78.96081", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [4.37112, 11.60739, -9.53199] }
-                        args: { name: r0c5_2, ix: "29.05525", iy: "-17.97839", iz: "-60.94475", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-4.37112, 11.60739, 9.53199] }
-                        args: { name: r0c5_3, ix: "33.23842", iy: "-6.22231", iz: "-80.60889", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [20.94102, -8.42106, -69.05898] }, args: { lvl: "1", name: r0c5 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r0c6
-              transform: { rotation: [0, 22.5, 112.5] }
-              lod:
-                bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [4.35934, -10.829, -11.23367] }
-                        args: { name: r0c6_0, ix: "11.03919", iy: "2.18122", iz: "-101.03919", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-4.35934, -10.829, 11.23367] }
-                        args: { name: r0c6_1, ix: "9.39111", iy: "6.22231", iz: "-123.23842", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [4.37112, 11.60739, -9.53199] }
-                        args: { name: r0c6_2, ix: "33.23842", iy: "6.22231", iz: "-99.39111", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-4.37112, 11.60739, 9.53199] }
-                        args: { name: r0c6_3, ix: "29.05525", iy: "17.97839", iz: "-119.05525", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [20.94102, 8.42106, -110.94102] }, args: { lvl: "1", name: r0c6 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r0c7
-              transform: { rotation: [0, 22.5, 157.5] }
-              lod:
-                bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [4.35934, -10.829, -11.23367] }
-                        args: { name: r0c7_0, ix: "6.30616", iy: "9.33529", iz: "-145.73461", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-4.35934, -10.829, 11.23367] }
-                        args: { name: r0c7_1, ix: "2.2223", iy: "11.0311", iz: "-168.53538", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [4.37112, 11.60739, -9.53199] }
-                        args: { name: r0c7_2, ix: "20.36594", iy: "27.51235", iz: "-141.21424", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-4.37112, 11.60739, 9.53199] }
-                        args: { name: r0c7_3, ix: "7.42692", iy: "33.0175", iz: "-166.546", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [9.00717, 20.70481, -155.85133] }, args: { lvl: "1", name: r0c7 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r1c0
-              transform: { rotation: [0, 67.5, -157.5] }
-              lod:
-                bounds: [-0.4035, -0.3829, 0.8538, 0.3829, 0.3829, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [10.56867, -10.67441, -6.33232] }
-                        args: { name: r1c0_0, ix: "-16.27639", iy: "54.63615", iz: "160.30097", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-10.56867, -10.67441, 6.33232] }
-                        args: { name: r1c0_1, ix: "-39.74249", iy: "43.73641", iz: "129.74249", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [10.59709, 11.45239, -2.22555] }
-                        args: { name: r1c0_2, ix: "-44.44422", iy: "74.14156", iz: "134.44422", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-10.59709, 11.45239, 2.22555] }
-                        args: { name: r1c0_3, ix: "-70.30097", iy: "54.63615", iz: "106.27639", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [-42.73421, 58.60029, 132.73421] }, args: { lvl: "1", name: r1c0 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r1c1
-              transform: { rotation: [0, 67.5, -112.5] }
-              lod:
-                bounds: [-0.4035, -0.3829, 0.8538, 0.3829, 0.3829, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [10.56867, -10.67441, -6.33232] }
-                        args: { name: r1c1_0, ix: "-51.21424", iy: "27.51235", iz: "110.36594", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-10.56867, -10.67441, 6.33232] }
-                        args: { name: r1c1_1, ix: "-55.73461", iy: "9.33529", iz: "96.30616", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [10.59709, 11.45239, -2.22555] }
-                        args: { name: r1c1_2, ix: "-76.546", iy: "33.0175", iz: "97.42692", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-10.59709, 11.45239, 2.22555] }
-                        args: { name: r1c1_3, ix: "-78.53538", iy: "11.0311", iz: "92.2223", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [-65.85133, 20.70481, 99.00717] }, args: { lvl: "1", name: r1c1 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r1c2
-              transform: { rotation: [0, 67.5, -67.5] }
-              lod:
-                bounds: [-0.4035, -0.3829, 0.8538, 0.3829, 0.3829, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [10.56867, -10.67441, -6.33232] }
-                        args: { name: r1c2_0, ix: "-55.73461", iy: "-9.33529", iz: "83.69384", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-10.56867, -10.67441, 6.33232] }
-                        args: { name: r1c2_1, ix: "-51.21424", iy: "-27.51235", iz: "69.63406", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [10.59709, 11.45239, -2.22555] }
-                        args: { name: r1c2_2, ix: "-78.53538", iy: "-11.0311", iz: "87.7777", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-10.59709, 11.45239, 2.22555] }
-                        args: { name: r1c2_3, ix: "-76.546", iy: "-33.0175", iz: "82.57308", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [-65.85133, -20.70481, 80.99283] }, args: { lvl: "1", name: r1c2 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r1c3
-              transform: { rotation: [0, 67.5, -22.5] }
-              lod:
-                bounds: [-0.4035, -0.3829, 0.8538, 0.3829, 0.3829, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [10.56867, -10.67441, -6.33232] }
-                        args: { name: r1c3_0, ix: "-39.74249", iy: "-43.73641", iz: "50.25751", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-10.56867, -10.67441, 6.33232] }
-                        args: { name: r1c3_1, ix: "-16.27639", iy: "-54.63615", iz: "19.69903", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [10.59709, 11.45239, -2.22555] }
-                        args: { name: r1c3_2, ix: "-70.30097", iy: "-54.63615", iz: "73.72361", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-10.59709, 11.45239, 2.22555] }
-                        args: { name: r1c3_3, ix: "-44.44422", iy: "-74.14156", iz: "45.55578", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [-42.73421, -58.60029, 47.26579] }, args: { lvl: "1", name: r1c3 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r1c4
-              transform: { rotation: [0, 67.5, 22.5] }
-              lod:
-                bounds: [-0.4035, -0.3829, 0.8538, 0.3829, 0.3829, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [10.56867, -10.67441, -6.33232] }
-                        args: { name: r1c4_0, ix: "16.27639", iy: "-54.63615", iz: "-19.69903", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-10.56867, -10.67441, 6.33232] }
-                        args: { name: r1c4_1, ix: "39.74249", iy: "-43.73641", iz: "-50.25751", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [10.59709, 11.45239, -2.22555] }
-                        args: { name: r1c4_2, ix: "44.44422", iy: "-74.14156", iz: "-45.55578", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-10.59709, 11.45239, 2.22555] }
-                        args: { name: r1c4_3, ix: "70.30097", iy: "-54.63615", iz: "-73.72361", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [42.73421, -58.60029, -47.26579] }, args: { lvl: "1", name: r1c4 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r1c5
-              transform: { rotation: [0, 67.5, 67.5] }
-              lod:
-                bounds: [-0.4035, -0.3829, 0.8538, 0.3829, 0.3829, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [10.56867, -10.67441, -6.33232] }
-                        args: { name: r1c5_0, ix: "51.21424", iy: "-27.51235", iz: "-69.63406", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-10.56867, -10.67441, 6.33232] }
-                        args: { name: r1c5_1, ix: "55.73461", iy: "-9.33529", iz: "-83.69384", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [10.59709, 11.45239, -2.22555] }
-                        args: { name: r1c5_2, ix: "76.546", iy: "-33.0175", iz: "-82.57308", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-10.59709, 11.45239, 2.22555] }
-                        args: { name: r1c5_3, ix: "78.53538", iy: "-11.0311", iz: "-87.7777", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [65.85133, -20.70481, -80.99283] }, args: { lvl: "1", name: r1c5 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r1c6
-              transform: { rotation: [0, 67.5, 112.5] }
-              lod:
-                bounds: [-0.4035, -0.3829, 0.8538, 0.3829, 0.3829, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [10.56867, -10.67441, -6.33232] }
-                        args: { name: r1c6_0, ix: "55.73461", iy: "9.33529", iz: "-96.30616", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-10.56867, -10.67441, 6.33232] }
-                        args: { name: r1c6_1, ix: "51.21424", iy: "27.51235", iz: "-110.36594", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [10.59709, 11.45239, -2.22555] }
-                        args: { name: r1c6_2, ix: "78.53538", iy: "11.0311", iz: "-92.2223", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-10.59709, 11.45239, 2.22555] }
-                        args: { name: r1c6_3, ix: "76.546", iy: "33.0175", iz: "-97.42692", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [65.85133, 20.70481, -99.00717] }, args: { lvl: "1", name: r1c6 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r1c7
-              transform: { rotation: [0, 67.5, 157.5] }
-              lod:
-                bounds: [-0.4035, -0.3829, 0.8538, 0.3829, 0.3829, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [10.56867, -10.67441, -6.33232] }
-                        args: { name: r1c7_0, ix: "39.74249", iy: "43.73641", iz: "-129.74249", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-10.56867, -10.67441, 6.33232] }
-                        args: { name: r1c7_1, ix: "16.27639", iy: "54.63615", iz: "-160.30097", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [10.59709, 11.45239, -2.22555] }
-                        args: { name: r1c7_2, ix: "70.30097", iy: "54.63615", iz: "-106.27639", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-10.59709, 11.45239, 2.22555] }
-                        args: { name: r1c7_3, ix: "44.44422", iy: "74.14156", iz: "-134.44422", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [42.73421, 58.60029, -132.73421] }, args: { lvl: "1", name: r1c7 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r2c0
-              transform: { rotation: [180, 67.5, 22.5] }
-              lod:
-                bounds: [-0.3829, -0.3829, 0.8538, 0.4035, 0.3829, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [10.59709, -11.45239, 2.22555] }
-                        args: { name: r2c0_0, ix: "-135.55578", iy: "74.14156", iz: "45.55578", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-10.59709, -11.45239, -2.22555] }
-                        args: { name: r2c0_1, ix: "-109.69903", iy: "54.63615", iz: "73.72361", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [10.56867, 10.67441, 6.33232] }
-                        args: { name: r2c0_2, ix: "-163.72361", iy: "54.63615", iz: "19.69903", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-10.56867, 10.67441, -6.33232] }
-                        args: { name: r2c0_3, ix: "-140.25751", iy: "43.73641", iz: "50.25751", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [-137.26579, 58.60029, 47.26579] }, args: { lvl: "1", name: r2c0 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r2c1
-              transform: { rotation: [180, 67.5, 67.5] }
-              lod:
-                bounds: [-0.3829, -0.3829, 0.8538, 0.4035, 0.3829, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [10.59709, -11.45239, 2.22555] }
-                        args: { name: r2c1_0, ix: "-103.454", iy: "33.0175", iz: "82.57308", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-10.59709, -11.45239, -2.22555] }
-                        args: { name: r2c1_1, ix: "-101.46462", iy: "11.0311", iz: "87.7777", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [10.56867, 10.67441, 6.33232] }
-                        args: { name: r2c1_2, ix: "-128.78576", iy: "27.51235", iz: "69.63406", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-10.56867, 10.67441, -6.33232] }
-                        args: { name: r2c1_3, ix: "-124.26539", iy: "9.33529", iz: "83.69384", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [-114.14867, 20.70481, 80.99283] }, args: { lvl: "1", name: r2c1 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r2c2
-              transform: { rotation: [180, 67.5, 112.5] }
-              lod:
-                bounds: [-0.3829, -0.3829, 0.8538, 0.4035, 0.3829, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [10.59709, -11.45239, 2.22555] }
-                        args: { name: r2c2_0, ix: "-101.46462", iy: "-11.0311", iz: "92.2223", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-10.59709, -11.45239, -2.22555] }
-                        args: { name: r2c2_1, ix: "-103.454", iy: "-33.0175", iz: "97.42692", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [10.56867, 10.67441, 6.33232] }
-                        args: { name: r2c2_2, ix: "-124.26539", iy: "-9.33529", iz: "96.30616", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-10.56867, 10.67441, -6.33232] }
-                        args: { name: r2c2_3, ix: "-128.78576", iy: "-27.51235", iz: "110.36594", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [-114.14867, -20.70481, 99.00717] }, args: { lvl: "1", name: r2c2 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r2c3
-              transform: { rotation: [180, 67.5, 157.5] }
-              lod:
-                bounds: [-0.3829, -0.3829, 0.8538, 0.4035, 0.3829, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [10.59709, -11.45239, 2.22555] }
-                        args: { name: r2c3_0, ix: "-109.69903", iy: "-54.63615", iz: "106.27639", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-10.59709, -11.45239, -2.22555] }
-                        args: { name: r2c3_1, ix: "-135.55578", iy: "-74.14156", iz: "134.44422", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [10.56867, 10.67441, 6.33232] }
-                        args: { name: r2c3_2, ix: "-140.25751", iy: "-43.73641", iz: "129.74249", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-10.56867, 10.67441, -6.33232] }
-                        args: { name: r2c3_3, ix: "-163.72361", iy: "-54.63615", iz: "160.30097", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [-137.26579, -58.60029, 132.73421] }, args: { lvl: "1", name: r2c3 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r2c4
-              transform: { rotation: [180, 67.5, -157.5] }
-              lod:
-                bounds: [-0.3829, -0.3829, 0.8538, 0.4035, 0.3829, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [10.59709, -11.45239, 2.22555] }
-                        args: { name: r2c4_0, ix: "135.55578", iy: "-74.14156", iz: "-134.44422", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-10.59709, -11.45239, -2.22555] }
-                        args: { name: r2c4_1, ix: "109.69903", iy: "-54.63615", iz: "-106.27639", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [10.56867, 10.67441, 6.33232] }
-                        args: { name: r2c4_2, ix: "163.72361", iy: "-54.63615", iz: "-160.30097", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-10.56867, 10.67441, -6.33232] }
-                        args: { name: r2c4_3, ix: "140.25751", iy: "-43.73641", iz: "-129.74249", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [137.26579, -58.60029, -132.73421] }, args: { lvl: "1", name: r2c4 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r2c5
-              transform: { rotation: [180, 67.5, -112.5] }
-              lod:
-                bounds: [-0.3829, -0.3829, 0.8538, 0.4035, 0.3829, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [10.59709, -11.45239, 2.22555] }
-                        args: { name: r2c5_0, ix: "103.454", iy: "-33.0175", iz: "-97.42692", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-10.59709, -11.45239, -2.22555] }
-                        args: { name: r2c5_1, ix: "101.46462", iy: "-11.0311", iz: "-92.2223", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [10.56867, 10.67441, 6.33232] }
-                        args: { name: r2c5_2, ix: "128.78576", iy: "-27.51235", iz: "-110.36594", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-10.56867, 10.67441, -6.33232] }
-                        args: { name: r2c5_3, ix: "124.26539", iy: "-9.33529", iz: "-96.30616", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [114.14867, -20.70481, -99.00717] }, args: { lvl: "1", name: r2c5 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r2c6
-              transform: { rotation: [180, 67.5, -67.5] }
-              lod:
-                bounds: [-0.3829, -0.3829, 0.8538, 0.4035, 0.3829, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [10.59709, -11.45239, 2.22555] }
-                        args: { name: r2c6_0, ix: "101.46462", iy: "11.0311", iz: "-87.7777", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-10.59709, -11.45239, -2.22555] }
-                        args: { name: r2c6_1, ix: "103.454", iy: "33.0175", iz: "-82.57308", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [10.56867, 10.67441, 6.33232] }
-                        args: { name: r2c6_2, ix: "124.26539", iy: "9.33529", iz: "-83.69384", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-10.56867, 10.67441, -6.33232] }
-                        args: { name: r2c6_3, ix: "128.78576", iy: "27.51235", iz: "-69.63406", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [114.14867, 20.70481, -80.99283] }, args: { lvl: "1", name: r2c6 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r2c7
-              transform: { rotation: [180, 67.5, -22.5] }
-              lod:
-                bounds: [-0.3829, -0.3829, 0.8538, 0.4035, 0.3829, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [10.59709, -11.45239, 2.22555] }
-                        args: { name: r2c7_0, ix: "109.69903", iy: "54.63615", iz: "-73.72361", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-10.59709, -11.45239, -2.22555] }
-                        args: { name: r2c7_1, ix: "135.55578", iy: "74.14156", iz: "-45.55578", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [10.56867, 10.67441, 6.33232] }
-                        args: { name: r2c7_2, ix: "140.25751", iy: "43.73641", iz: "-50.25751", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-10.56867, 10.67441, -6.33232] }
-                        args: { name: r2c7_3, ix: "163.72361", iy: "54.63615", iz: "-19.69903", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [137.26579, 58.60029, -47.26579] }, args: { lvl: "1", name: r2c7 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r3c0
-              transform: { rotation: [180, 22.5, 22.5] }
-              lod:
-                bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [4.37112, -11.60739, 9.53199] }
-                        args: { name: r3c0_0, ix: "-172.57308", iy: "33.0175", iz: "13.454", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-4.37112, -11.60739, -9.53199] }
-                        args: { name: r3c0_1, ix: "-159.63406", iy: "27.51235", iz: "38.78576", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [4.35934, 10.829, 11.23367] }
-                        args: { name: r3c0_2, ix: "-177.7777", iy: "11.0311", iz: "11.46462", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-4.35934, 10.829, -11.23367] }
-                        args: { name: r3c0_3, ix: "-173.69384", iy: "9.33529", iz: "34.26539", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [-170.99283, 20.70481, 24.14867] }, args: { lvl: "1", name: r3c0 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r3c1
-              transform: { rotation: [180, 22.5, 67.5] }
-              lod:
-                bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [4.37112, -11.60739, 9.53199] }
-                        args: { name: r3c1_0, ix: "-150.94475", iy: "17.97839", iz: "60.94475", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-4.37112, -11.60739, -9.53199] }
-                        args: { name: r3c1_1, ix: "-146.76158", iy: "6.22231", iz: "80.60889", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [4.35934, 10.829, 11.23367] }
-                        args: { name: r3c1_2, ix: "-170.60889", iy: "6.22231", iz: "56.76158", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-4.35934, 10.829, -11.23367] }
-                        args: { name: r3c1_3, ix: "-168.96081", iy: "2.18122", iz: "78.96081", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [-159.05898, 8.42106, 69.05898] }, args: { lvl: "1", name: r3c1 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r3c2
-              transform: { rotation: [180, 22.5, 112.5] }
-              lod:
-                bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [4.37112, -11.60739, 9.53199] }
-                        args: { name: r3c2_0, ix: "-146.76158", iy: "-6.22231", iz: "99.39111", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-4.37112, -11.60739, -9.53199] }
-                        args: { name: r3c2_1, ix: "-150.94475", iy: "-17.97839", iz: "119.05525", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [4.35934, 10.829, 11.23367] }
-                        args: { name: r3c2_2, ix: "-168.96081", iy: "-2.18122", iz: "101.03919", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-4.35934, 10.829, -11.23367] }
-                        args: { name: r3c2_3, ix: "-170.60889", iy: "-6.22231", iz: "123.23842", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [-159.05898, -8.42106, 110.94102] }, args: { lvl: "1", name: r3c2 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r3c3
-              transform: { rotation: [180, 22.5, 157.5] }
-              lod:
-                bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [4.37112, -11.60739, 9.53199] }
-                        args: { name: r3c3_0, ix: "-159.63406", iy: "-27.51235", iz: "141.21424", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-4.37112, -11.60739, -9.53199] }
-                        args: { name: r3c3_1, ix: "-172.57308", iy: "-33.0175", iz: "166.546", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [4.35934, 10.829, 11.23367] }
-                        args: { name: r3c3_2, ix: "-173.69384", iy: "-9.33529", iz: "145.73461", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-4.35934, 10.829, -11.23367] }
-                        args: { name: r3c3_3, ix: "-177.7777", iy: "-11.0311", iz: "168.53538", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [-170.99283, -20.70481, 155.85133] }, args: { lvl: "1", name: r3c3 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r3c4
-              transform: { rotation: [180, 22.5, -157.5] }
-              lod:
-                bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [4.37112, -11.60739, 9.53199] }
-                        args: { name: r3c4_0, ix: "172.57308", iy: "-33.0175", iz: "-166.546", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-4.37112, -11.60739, -9.53199] }
-                        args: { name: r3c4_1, ix: "159.63406", iy: "-27.51235", iz: "-141.21424", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [4.35934, 10.829, 11.23367] }
-                        args: { name: r3c4_2, ix: "177.7777", iy: "-11.0311", iz: "-168.53538", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-4.35934, 10.829, -11.23367] }
-                        args: { name: r3c4_3, ix: "173.69384", iy: "-9.33529", iz: "-145.73461", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [170.99283, -20.70481, -155.85133] }, args: { lvl: "1", name: r3c4 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r3c5
-              transform: { rotation: [180, 22.5, -112.5] }
-              lod:
-                bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [4.37112, -11.60739, 9.53199] }
-                        args: { name: r3c5_0, ix: "150.94475", iy: "-17.97839", iz: "-119.05525", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-4.37112, -11.60739, -9.53199] }
-                        args: { name: r3c5_1, ix: "146.76158", iy: "-6.22231", iz: "-99.39111", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [4.35934, 10.829, 11.23367] }
-                        args: { name: r3c5_2, ix: "170.60889", iy: "-6.22231", iz: "-123.23842", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-4.35934, 10.829, -11.23367] }
-                        args: { name: r3c5_3, ix: "168.96081", iy: "-2.18122", iz: "-101.03919", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [159.05898, -8.42106, -110.94102] }, args: { lvl: "1", name: r3c5 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r3c6
-              transform: { rotation: [180, 22.5, -67.5] }
-              lod:
-                bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [4.37112, -11.60739, 9.53199] }
-                        args: { name: r3c6_0, ix: "146.76158", iy: "6.22231", iz: "-80.60889", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-4.37112, -11.60739, -9.53199] }
-                        args: { name: r3c6_1, ix: "150.94475", iy: "17.97839", iz: "-60.94475", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [4.35934, 10.829, 11.23367] }
-                        args: { name: r3c6_2, ix: "168.96081", iy: "2.18122", iz: "-78.96081", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-4.35934, 10.829, -11.23367] }
-                        args: { name: r3c6_3, ix: "170.60889", iy: "6.22231", iz: "-56.76158", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [159.05898, 8.42106, -69.05898] }, args: { lvl: "1", name: r3c6 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            - node: r3c7
-              transform: { rotation: [180, 22.5, -22.5] }
-              lod:
-                bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
-                rungs:
-                  - error_m: 0
-                    nodes:
-                      - node: q0
-                        use: tier2_glass
-                        transform: { rotation: [4.37112, -11.60739, 9.53199] }
-                        args: { name: r3c7_0, ix: "159.63406", iy: "27.51235", iz: "-38.78576", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005" }
-                      - node: q1
-                        use: tier2_glass
-                        transform: { rotation: [-4.37112, -11.60739, -9.53199] }
-                        args: { name: r3c7_1, ix: "172.57308", iy: "33.0175", iz: "-13.454", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005" }
-                      - node: q2
-                        use: tier2_glass
-                        transform: { rotation: [4.35934, 10.829, 11.23367] }
-                        args: { name: r3c7_2, ix: "173.69384", iy: "9.33529", iz: "-34.26539", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                      - node: q3
-                        use: tier2_glass
-                        transform: { rotation: [-4.35934, 10.829, -11.23367] }
-                        args: { name: r3c7_3, ix: "177.7777", iy: "11.0311", iz: "-11.46462", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005" }
-                  - error_m: 0.000773
-                    nodes:
-                      - { node: t, use: tier_tile_glass, transform: { rotation: [170.99283, 20.70481, -24.14867] }, args: { lvl: "1", name: r3c7 } }
-                  - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
-            # tiers_glass: end
+            - { node: glass_10, use: tiers_glass_set, repeat: fx.tiers_glass_10, args: { b: "0.045" } }
+            - { node: glass_20, use: tiers_glass_set, repeat: fx.tiers_glass_20, args: { b: "0.09" } }
+            - { node: glass_30, use: tiers_glass_set, repeat: fx.tiers_glass_30, args: { b: "0.135" } }
+            - { node: glass_40, use: tiers_glass_set, repeat: fx.tiers_glass_40, args: { b: "0.18" } }
+            - { node: glass_50, use: tiers_glass_set, repeat: fx.tiers_glass_50, args: { b: "0.225" } }
+            - { node: glass_60, use: tiers_glass_set, repeat: fx.tiers_glass_60, args: { b: "0.27" } }
+            - { node: glass_70, use: tiers_glass_set, repeat: fx.tiers_glass_70, args: { b: "0.315" } }
+            - { node: glass_80, use: tiers_glass_set, repeat: fx.tiers_glass_80, args: { b: "0.36" } }
+            - { node: glass_90, use: tiers_glass_set, repeat: fx.tiers_glass_90, args: { b: "0.405" } }
         - node: clouds
           source: { asset: globe }
           transform: { scale: 1.0004 }
@@ -5178,7 +4360,8 @@ scene:
 # writes the tier 1 ladders). A tile is its tier's package's patch and picture, laid out as the
 # atlas is and worn as the globe wears the atlas, with the globe's shaders and E_TILE (its patch
 # onto the ellipsoid, in the vertex shader). Its look is the default's (relief 18, no grid), since a
-# tile can't follow the look's animation. The packages are pinned: a newer cut is a new version here.
+# tile can't follow the look's animation; the see-through sea's tiles have the water's transparency
+# as an arg, in tenths (tiers_glass_set). The packages are pinned: a newer cut is a new version here.
 prototypes:
   tier_tile:
     args: { lvl: "1", name: r0c0 }
@@ -5271,7 +4454,8 @@ prototypes:
       texture: "cvcpkg://cy-pca/earth-relief-l{lvl}@2026.12.20+cvc.1/share/earth-relief-l{lvl}/{name}.jpg"
       uv: { scale: [1, 0.5], offset: [0, 0.5] }
       opaque: true
-      color: [1, 0.45, 0.27]   # relief 18; the water 60 percent see-through (0.45 x 0.6)
+      color: [1, 0.45, 0.27]   # relief 18; the blue the water's transparency, 0.45 of it (here 60
+                               # percent: each use gives its tile its own, tiers_glass_set's b)
       ambient: 0.06
       diffuse: 1.0
       specular: 0.55
@@ -5287,17 +4471,895 @@ prototypes:
         - *globe_fs_dec
         - *globe_fs_impl
   tier2_glass:
-    args: { name: r0c0_0, ix: "0", iy: "0", iz: "0", x0: "-1", y0: "-1", z0: "-1", x1: "1", y1: "1", z1: "1" }
+    args: { name: r0c0_0, ix: "0", iy: "0", iz: "0", x0: "-1", y0: "-1", z0: "-1", x1: "1", y1: "1", z1: "1", b: "0.27" }
     type: group
     lod:
       bounds: ["{x0}", "{y0}", "{z0}", "{x1}", "{y1}", "{z1}"]
       rungs:
         - error_m: 0
           nodes:
-            - { node: q0, use: tier_tile_glass, transform: { rotation: ["{ix}", "{iy}", "{iz}"] }, args: { lvl: "3", name: "{name}_0" } }
-            - { node: q1, use: tier_tile_glass, transform: { rotation: ["{ix}", "{iy}", "{iz}"] }, args: { lvl: "3", name: "{name}_1" } }
-            - { node: q2, use: tier_tile_glass, transform: { rotation: ["{ix}", "{iy}", "{iz}"] }, args: { lvl: "3", name: "{name}_2" } }
-            - { node: q3, use: tier_tile_glass, transform: { rotation: ["{ix}", "{iy}", "{iz}"] }, args: { lvl: "3", name: "{name}_3" } }
+            - { node: q0, use: tier_tile_glass, transform: { rotation: ["{ix}", "{iy}", "{iz}"] }, args: { lvl: "3", name: "{name}_0" }, material: { color: [1, 0.45, "{b}"] } }
+            - { node: q1, use: tier_tile_glass, transform: { rotation: ["{ix}", "{iy}", "{iz}"] }, args: { lvl: "3", name: "{name}_1" }, material: { color: [1, 0.45, "{b}"] } }
+            - { node: q2, use: tier_tile_glass, transform: { rotation: ["{ix}", "{iy}", "{iz}"] }, args: { lvl: "3", name: "{name}_2" }, material: { color: [1, 0.45, "{b}"] } }
+            - { node: q3, use: tier_tile_glass, transform: { rotation: ["{ix}", "{iy}", "{iz}"] }, args: { lvl: "3", name: "{name}_3" }, material: { color: [1, 0.45, "{b}"] } }
         - error_m: 0.000387
           nodes:
-            - { node: t, use: tier_tile_glass, transform: { rotation: ["{ix}", "{iy}", "{iz}"] }, args: { lvl: "2", name: "{name}" } }
+            - { node: t, use: tier_tile_glass, transform: { rotation: ["{ix}", "{iy}", "{iz}"] }, args: { lvl: "2", name: "{name}" }, material: { color: [1, 0.45, "{b}"] } }
+  # the see-through sea's tier 1 ladders, as the scene's tiers and tiers_floor are, with its tiles'
+  # look as an arg: B, their colour's blue, 0.45 of the water's transparency (0.27 is 60 percent),
+  # handed on to every tier2_glass and tier_tile_glass. The scene's tiers_glass node has it once for
+  # each tenth.
+  tiers_glass_set:
+    args: { b: "0.27" }
+    type: group
+    children:
+      # tiers_glass: begin
+      # tools/make_tiles.py nodes writes these, tier 1's ladders: each tile's rungs its
+      # quarters (tier2: tier 3's tiles, or itself), itself, and nothing (the atlas shows).
+      # Each ladder is turned to its tile's centre, so its box is tight; what it draws is
+      # turned back.
+      - node: r0c0
+        transform: { rotation: [0, 22.5, -157.5] }
+        lod:
+          bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [4.35934, -10.829, -11.23367] }
+                  args: { name: r0c0_0, ix: "-2.2223", iy: "11.0311", iz: "168.53538", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-4.35934, -10.829, 11.23367] }
+                  args: { name: r0c0_1, ix: "-6.30616", iy: "9.33529", iz: "145.73461", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [4.37112, 11.60739, -9.53199] }
+                  args: { name: r0c0_2, ix: "-7.42692", iy: "33.0175", iz: "166.546", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-4.37112, 11.60739, 9.53199] }
+                  args: { name: r0c0_3, ix: "-20.36594", iy: "27.51235", iz: "141.21424", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [-9.00717, 20.70481, 155.85133] }, args: { lvl: "1", name: r0c0 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r0c1
+        transform: { rotation: [0, 22.5, -112.5] }
+        lod:
+          bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [4.35934, -10.829, -11.23367] }
+                  args: { name: r0c1_0, ix: "-9.39111", iy: "6.22231", iz: "123.23842", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-4.35934, -10.829, 11.23367] }
+                  args: { name: r0c1_1, ix: "-11.03919", iy: "2.18122", iz: "101.03919", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [4.37112, 11.60739, -9.53199] }
+                  args: { name: r0c1_2, ix: "-29.05525", iy: "17.97839", iz: "119.05525", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-4.37112, 11.60739, 9.53199] }
+                  args: { name: r0c1_3, ix: "-33.23842", iy: "6.22231", iz: "99.39111", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [-20.94102, 8.42106, 110.94102] }, args: { lvl: "1", name: r0c1 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r0c2
+        transform: { rotation: [0, 22.5, -67.5] }
+        lod:
+          bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [4.35934, -10.829, -11.23367] }
+                  args: { name: r0c2_0, ix: "-11.03919", iy: "-2.18122", iz: "78.96081", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-4.35934, -10.829, 11.23367] }
+                  args: { name: r0c2_1, ix: "-9.39111", iy: "-6.22231", iz: "56.76158", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [4.37112, 11.60739, -9.53199] }
+                  args: { name: r0c2_2, ix: "-33.23842", iy: "-6.22231", iz: "80.60889", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-4.37112, 11.60739, 9.53199] }
+                  args: { name: r0c2_3, ix: "-29.05525", iy: "-17.97839", iz: "60.94475", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [-20.94102, -8.42106, 69.05898] }, args: { lvl: "1", name: r0c2 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r0c3
+        transform: { rotation: [0, 22.5, -22.5] }
+        lod:
+          bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [4.35934, -10.829, -11.23367] }
+                  args: { name: r0c3_0, ix: "-6.30616", iy: "-9.33529", iz: "34.26539", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-4.35934, -10.829, 11.23367] }
+                  args: { name: r0c3_1, ix: "-2.2223", iy: "-11.0311", iz: "11.46462", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [4.37112, 11.60739, -9.53199] }
+                  args: { name: r0c3_2, ix: "-20.36594", iy: "-27.51235", iz: "38.78576", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-4.37112, 11.60739, 9.53199] }
+                  args: { name: r0c3_3, ix: "-7.42692", iy: "-33.0175", iz: "13.454", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [-9.00717, -20.70481, 24.14867] }, args: { lvl: "1", name: r0c3 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r0c4
+        transform: { rotation: [0, 22.5, 22.5] }
+        lod:
+          bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [4.35934, -10.829, -11.23367] }
+                  args: { name: r0c4_0, ix: "2.2223", iy: "-11.0311", iz: "-11.46462", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-4.35934, -10.829, 11.23367] }
+                  args: { name: r0c4_1, ix: "6.30616", iy: "-9.33529", iz: "-34.26539", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [4.37112, 11.60739, -9.53199] }
+                  args: { name: r0c4_2, ix: "7.42692", iy: "-33.0175", iz: "-13.454", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-4.37112, 11.60739, 9.53199] }
+                  args: { name: r0c4_3, ix: "20.36594", iy: "-27.51235", iz: "-38.78576", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [9.00717, -20.70481, -24.14867] }, args: { lvl: "1", name: r0c4 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r0c5
+        transform: { rotation: [0, 22.5, 67.5] }
+        lod:
+          bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [4.35934, -10.829, -11.23367] }
+                  args: { name: r0c5_0, ix: "9.39111", iy: "-6.22231", iz: "-56.76158", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-4.35934, -10.829, 11.23367] }
+                  args: { name: r0c5_1, ix: "11.03919", iy: "-2.18122", iz: "-78.96081", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [4.37112, 11.60739, -9.53199] }
+                  args: { name: r0c5_2, ix: "29.05525", iy: "-17.97839", iz: "-60.94475", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-4.37112, 11.60739, 9.53199] }
+                  args: { name: r0c5_3, ix: "33.23842", iy: "-6.22231", iz: "-80.60889", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [20.94102, -8.42106, -69.05898] }, args: { lvl: "1", name: r0c5 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r0c6
+        transform: { rotation: [0, 22.5, 112.5] }
+        lod:
+          bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [4.35934, -10.829, -11.23367] }
+                  args: { name: r0c6_0, ix: "11.03919", iy: "2.18122", iz: "-101.03919", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-4.35934, -10.829, 11.23367] }
+                  args: { name: r0c6_1, ix: "9.39111", iy: "6.22231", iz: "-123.23842", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [4.37112, 11.60739, -9.53199] }
+                  args: { name: r0c6_2, ix: "33.23842", iy: "6.22231", iz: "-99.39111", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-4.37112, 11.60739, 9.53199] }
+                  args: { name: r0c6_3, ix: "29.05525", iy: "17.97839", iz: "-119.05525", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [20.94102, 8.42106, -110.94102] }, args: { lvl: "1", name: r0c6 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r0c7
+        transform: { rotation: [0, 22.5, 157.5] }
+        lod:
+          bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [4.35934, -10.829, -11.23367] }
+                  args: { name: r0c7_0, ix: "6.30616", iy: "9.33529", iz: "-145.73461", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-4.35934, -10.829, 11.23367] }
+                  args: { name: r0c7_1, ix: "2.2223", iy: "11.0311", iz: "-168.53538", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [4.37112, 11.60739, -9.53199] }
+                  args: { name: r0c7_2, ix: "20.36594", iy: "27.51235", iz: "-141.21424", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-4.37112, 11.60739, 9.53199] }
+                  args: { name: r0c7_3, ix: "7.42692", iy: "33.0175", iz: "-166.546", x0: "-0.2013", y0: "-0.1381", z0: "0.9736", x1: "0.1952", y1: "0.1381", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [9.00717, 20.70481, -155.85133] }, args: { lvl: "1", name: r0c7 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r1c0
+        transform: { rotation: [0, 67.5, -157.5] }
+        lod:
+          bounds: [-0.4035, -0.3829, 0.8538, 0.3829, 0.3829, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [10.56867, -10.67441, -6.33232] }
+                  args: { name: r1c0_0, ix: "-16.27639", iy: "54.63615", iz: "160.30097", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-10.56867, -10.67441, 6.33232] }
+                  args: { name: r1c0_1, ix: "-39.74249", iy: "43.73641", iz: "129.74249", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [10.59709, 11.45239, -2.22555] }
+                  args: { name: r1c0_2, ix: "-44.44422", iy: "74.14156", iz: "134.44422", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-10.59709, 11.45239, 2.22555] }
+                  args: { name: r1c0_3, ix: "-70.30097", iy: "54.63615", iz: "106.27639", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [-42.73421, 58.60029, 132.73421] }, args: { lvl: "1", name: r1c0 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r1c1
+        transform: { rotation: [0, 67.5, -112.5] }
+        lod:
+          bounds: [-0.4035, -0.3829, 0.8538, 0.3829, 0.3829, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [10.56867, -10.67441, -6.33232] }
+                  args: { name: r1c1_0, ix: "-51.21424", iy: "27.51235", iz: "110.36594", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-10.56867, -10.67441, 6.33232] }
+                  args: { name: r1c1_1, ix: "-55.73461", iy: "9.33529", iz: "96.30616", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [10.59709, 11.45239, -2.22555] }
+                  args: { name: r1c1_2, ix: "-76.546", iy: "33.0175", iz: "97.42692", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-10.59709, 11.45239, 2.22555] }
+                  args: { name: r1c1_3, ix: "-78.53538", iy: "11.0311", iz: "92.2223", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [-65.85133, 20.70481, 99.00717] }, args: { lvl: "1", name: r1c1 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r1c2
+        transform: { rotation: [0, 67.5, -67.5] }
+        lod:
+          bounds: [-0.4035, -0.3829, 0.8538, 0.3829, 0.3829, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [10.56867, -10.67441, -6.33232] }
+                  args: { name: r1c2_0, ix: "-55.73461", iy: "-9.33529", iz: "83.69384", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-10.56867, -10.67441, 6.33232] }
+                  args: { name: r1c2_1, ix: "-51.21424", iy: "-27.51235", iz: "69.63406", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [10.59709, 11.45239, -2.22555] }
+                  args: { name: r1c2_2, ix: "-78.53538", iy: "-11.0311", iz: "87.7777", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-10.59709, 11.45239, 2.22555] }
+                  args: { name: r1c2_3, ix: "-76.546", iy: "-33.0175", iz: "82.57308", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [-65.85133, -20.70481, 80.99283] }, args: { lvl: "1", name: r1c2 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r1c3
+        transform: { rotation: [0, 67.5, -22.5] }
+        lod:
+          bounds: [-0.4035, -0.3829, 0.8538, 0.3829, 0.3829, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [10.56867, -10.67441, -6.33232] }
+                  args: { name: r1c3_0, ix: "-39.74249", iy: "-43.73641", iz: "50.25751", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-10.56867, -10.67441, 6.33232] }
+                  args: { name: r1c3_1, ix: "-16.27639", iy: "-54.63615", iz: "19.69903", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [10.59709, 11.45239, -2.22555] }
+                  args: { name: r1c3_2, ix: "-70.30097", iy: "-54.63615", iz: "73.72361", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-10.59709, 11.45239, 2.22555] }
+                  args: { name: r1c3_3, ix: "-44.44422", iy: "-74.14156", iz: "45.55578", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [-42.73421, -58.60029, 47.26579] }, args: { lvl: "1", name: r1c3 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r1c4
+        transform: { rotation: [0, 67.5, 22.5] }
+        lod:
+          bounds: [-0.4035, -0.3829, 0.8538, 0.3829, 0.3829, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [10.56867, -10.67441, -6.33232] }
+                  args: { name: r1c4_0, ix: "16.27639", iy: "-54.63615", iz: "-19.69903", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-10.56867, -10.67441, 6.33232] }
+                  args: { name: r1c4_1, ix: "39.74249", iy: "-43.73641", iz: "-50.25751", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [10.59709, 11.45239, -2.22555] }
+                  args: { name: r1c4_2, ix: "44.44422", iy: "-74.14156", iz: "-45.55578", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-10.59709, 11.45239, 2.22555] }
+                  args: { name: r1c4_3, ix: "70.30097", iy: "-54.63615", iz: "-73.72361", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [42.73421, -58.60029, -47.26579] }, args: { lvl: "1", name: r1c4 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r1c5
+        transform: { rotation: [0, 67.5, 67.5] }
+        lod:
+          bounds: [-0.4035, -0.3829, 0.8538, 0.3829, 0.3829, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [10.56867, -10.67441, -6.33232] }
+                  args: { name: r1c5_0, ix: "51.21424", iy: "-27.51235", iz: "-69.63406", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-10.56867, -10.67441, 6.33232] }
+                  args: { name: r1c5_1, ix: "55.73461", iy: "-9.33529", iz: "-83.69384", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [10.59709, 11.45239, -2.22555] }
+                  args: { name: r1c5_2, ix: "76.546", iy: "-33.0175", iz: "-82.57308", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-10.59709, 11.45239, 2.22555] }
+                  args: { name: r1c5_3, ix: "78.53538", iy: "-11.0311", iz: "-87.7777", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [65.85133, -20.70481, -80.99283] }, args: { lvl: "1", name: r1c5 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r1c6
+        transform: { rotation: [0, 67.5, 112.5] }
+        lod:
+          bounds: [-0.4035, -0.3829, 0.8538, 0.3829, 0.3829, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [10.56867, -10.67441, -6.33232] }
+                  args: { name: r1c6_0, ix: "55.73461", iy: "9.33529", iz: "-96.30616", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-10.56867, -10.67441, 6.33232] }
+                  args: { name: r1c6_1, ix: "51.21424", iy: "27.51235", iz: "-110.36594", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [10.59709, 11.45239, -2.22555] }
+                  args: { name: r1c6_2, ix: "78.53538", iy: "11.0311", iz: "-92.2223", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-10.59709, 11.45239, 2.22555] }
+                  args: { name: r1c6_3, ix: "76.546", iy: "33.0175", iz: "-97.42692", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [65.85133, 20.70481, -99.00717] }, args: { lvl: "1", name: r1c6 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r1c7
+        transform: { rotation: [0, 67.5, 157.5] }
+        lod:
+          bounds: [-0.4035, -0.3829, 0.8538, 0.3829, 0.3829, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [10.56867, -10.67441, -6.33232] }
+                  args: { name: r1c7_0, ix: "39.74249", iy: "43.73641", iz: "-129.74249", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-10.56867, -10.67441, 6.33232] }
+                  args: { name: r1c7_1, ix: "16.27639", iy: "54.63615", iz: "-160.30097", x0: "-0.2028", y0: "-0.1804", z0: "0.9664", x1: "0.1952", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [10.59709, 11.45239, -2.22555] }
+                  args: { name: r1c7_2, ix: "70.30097", iy: "54.63615", iz: "-106.27639", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-10.59709, 11.45239, 2.22555] }
+                  args: { name: r1c7_3, ix: "44.44422", iy: "74.14156", iz: "-134.44422", x0: "-0.1987", y0: "-0.1952", z0: "0.9623", x1: "0.1952", y1: "0.1952", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [42.73421, 58.60029, -132.73421] }, args: { lvl: "1", name: r1c7 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r2c0
+        transform: { rotation: [180, 67.5, 22.5] }
+        lod:
+          bounds: [-0.3829, -0.3829, 0.8538, 0.4035, 0.3829, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [10.59709, -11.45239, 2.22555] }
+                  args: { name: r2c0_0, ix: "-135.55578", iy: "74.14156", iz: "45.55578", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-10.59709, -11.45239, -2.22555] }
+                  args: { name: r2c0_1, ix: "-109.69903", iy: "54.63615", iz: "73.72361", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [10.56867, 10.67441, 6.33232] }
+                  args: { name: r2c0_2, ix: "-163.72361", iy: "54.63615", iz: "19.69903", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-10.56867, 10.67441, -6.33232] }
+                  args: { name: r2c0_3, ix: "-140.25751", iy: "43.73641", iz: "50.25751", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [-137.26579, 58.60029, 47.26579] }, args: { lvl: "1", name: r2c0 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r2c1
+        transform: { rotation: [180, 67.5, 67.5] }
+        lod:
+          bounds: [-0.3829, -0.3829, 0.8538, 0.4035, 0.3829, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [10.59709, -11.45239, 2.22555] }
+                  args: { name: r2c1_0, ix: "-103.454", iy: "33.0175", iz: "82.57308", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-10.59709, -11.45239, -2.22555] }
+                  args: { name: r2c1_1, ix: "-101.46462", iy: "11.0311", iz: "87.7777", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [10.56867, 10.67441, 6.33232] }
+                  args: { name: r2c1_2, ix: "-128.78576", iy: "27.51235", iz: "69.63406", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-10.56867, 10.67441, -6.33232] }
+                  args: { name: r2c1_3, ix: "-124.26539", iy: "9.33529", iz: "83.69384", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [-114.14867, 20.70481, 80.99283] }, args: { lvl: "1", name: r2c1 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r2c2
+        transform: { rotation: [180, 67.5, 112.5] }
+        lod:
+          bounds: [-0.3829, -0.3829, 0.8538, 0.4035, 0.3829, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [10.59709, -11.45239, 2.22555] }
+                  args: { name: r2c2_0, ix: "-101.46462", iy: "-11.0311", iz: "92.2223", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-10.59709, -11.45239, -2.22555] }
+                  args: { name: r2c2_1, ix: "-103.454", iy: "-33.0175", iz: "97.42692", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [10.56867, 10.67441, 6.33232] }
+                  args: { name: r2c2_2, ix: "-124.26539", iy: "-9.33529", iz: "96.30616", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-10.56867, 10.67441, -6.33232] }
+                  args: { name: r2c2_3, ix: "-128.78576", iy: "-27.51235", iz: "110.36594", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [-114.14867, -20.70481, 99.00717] }, args: { lvl: "1", name: r2c2 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r2c3
+        transform: { rotation: [180, 67.5, 157.5] }
+        lod:
+          bounds: [-0.3829, -0.3829, 0.8538, 0.4035, 0.3829, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [10.59709, -11.45239, 2.22555] }
+                  args: { name: r2c3_0, ix: "-109.69903", iy: "-54.63615", iz: "106.27639", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-10.59709, -11.45239, -2.22555] }
+                  args: { name: r2c3_1, ix: "-135.55578", iy: "-74.14156", iz: "134.44422", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [10.56867, 10.67441, 6.33232] }
+                  args: { name: r2c3_2, ix: "-140.25751", iy: "-43.73641", iz: "129.74249", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-10.56867, 10.67441, -6.33232] }
+                  args: { name: r2c3_3, ix: "-163.72361", iy: "-54.63615", iz: "160.30097", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [-137.26579, -58.60029, 132.73421] }, args: { lvl: "1", name: r2c3 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r2c4
+        transform: { rotation: [180, 67.5, -157.5] }
+        lod:
+          bounds: [-0.3829, -0.3829, 0.8538, 0.4035, 0.3829, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [10.59709, -11.45239, 2.22555] }
+                  args: { name: r2c4_0, ix: "135.55578", iy: "-74.14156", iz: "-134.44422", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-10.59709, -11.45239, -2.22555] }
+                  args: { name: r2c4_1, ix: "109.69903", iy: "-54.63615", iz: "-106.27639", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [10.56867, 10.67441, 6.33232] }
+                  args: { name: r2c4_2, ix: "163.72361", iy: "-54.63615", iz: "-160.30097", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-10.56867, 10.67441, -6.33232] }
+                  args: { name: r2c4_3, ix: "140.25751", iy: "-43.73641", iz: "-129.74249", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [137.26579, -58.60029, -132.73421] }, args: { lvl: "1", name: r2c4 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r2c5
+        transform: { rotation: [180, 67.5, -112.5] }
+        lod:
+          bounds: [-0.3829, -0.3829, 0.8538, 0.4035, 0.3829, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [10.59709, -11.45239, 2.22555] }
+                  args: { name: r2c5_0, ix: "103.454", iy: "-33.0175", iz: "-97.42692", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-10.59709, -11.45239, -2.22555] }
+                  args: { name: r2c5_1, ix: "101.46462", iy: "-11.0311", iz: "-92.2223", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [10.56867, 10.67441, 6.33232] }
+                  args: { name: r2c5_2, ix: "128.78576", iy: "-27.51235", iz: "-110.36594", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-10.56867, 10.67441, -6.33232] }
+                  args: { name: r2c5_3, ix: "124.26539", iy: "-9.33529", iz: "-96.30616", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [114.14867, -20.70481, -99.00717] }, args: { lvl: "1", name: r2c5 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r2c6
+        transform: { rotation: [180, 67.5, -67.5] }
+        lod:
+          bounds: [-0.3829, -0.3829, 0.8538, 0.4035, 0.3829, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [10.59709, -11.45239, 2.22555] }
+                  args: { name: r2c6_0, ix: "101.46462", iy: "11.0311", iz: "-87.7777", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-10.59709, -11.45239, -2.22555] }
+                  args: { name: r2c6_1, ix: "103.454", iy: "33.0175", iz: "-82.57308", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [10.56867, 10.67441, 6.33232] }
+                  args: { name: r2c6_2, ix: "124.26539", iy: "9.33529", iz: "-83.69384", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-10.56867, 10.67441, -6.33232] }
+                  args: { name: r2c6_3, ix: "128.78576", iy: "27.51235", iz: "-69.63406", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [114.14867, 20.70481, -80.99283] }, args: { lvl: "1", name: r2c6 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r2c7
+        transform: { rotation: [180, 67.5, -22.5] }
+        lod:
+          bounds: [-0.3829, -0.3829, 0.8538, 0.4035, 0.3829, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [10.59709, -11.45239, 2.22555] }
+                  args: { name: r2c7_0, ix: "109.69903", iy: "54.63615", iz: "-73.72361", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-10.59709, -11.45239, -2.22555] }
+                  args: { name: r2c7_1, ix: "135.55578", iy: "74.14156", iz: "-45.55578", x0: "-0.1952", y0: "-0.1952", z0: "0.9623", x1: "0.1987", y1: "0.1952", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [10.56867, 10.67441, 6.33232] }
+                  args: { name: r2c7_2, ix: "140.25751", iy: "43.73641", iz: "-50.25751", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-10.56867, 10.67441, -6.33232] }
+                  args: { name: r2c7_3, ix: "163.72361", iy: "54.63615", iz: "-19.69903", x0: "-0.1952", y0: "-0.1804", z0: "0.9664", x1: "0.2028", y1: "0.1804", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [137.26579, 58.60029, -47.26579] }, args: { lvl: "1", name: r2c7 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r3c0
+        transform: { rotation: [180, 22.5, 22.5] }
+        lod:
+          bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [4.37112, -11.60739, 9.53199] }
+                  args: { name: r3c0_0, ix: "-172.57308", iy: "33.0175", iz: "13.454", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-4.37112, -11.60739, -9.53199] }
+                  args: { name: r3c0_1, ix: "-159.63406", iy: "27.51235", iz: "38.78576", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [4.35934, 10.829, 11.23367] }
+                  args: { name: r3c0_2, ix: "-177.7777", iy: "11.0311", iz: "11.46462", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-4.35934, 10.829, -11.23367] }
+                  args: { name: r3c0_3, ix: "-173.69384", iy: "9.33529", iz: "34.26539", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [-170.99283, 20.70481, 24.14867] }, args: { lvl: "1", name: r3c0 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r3c1
+        transform: { rotation: [180, 22.5, 67.5] }
+        lod:
+          bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [4.37112, -11.60739, 9.53199] }
+                  args: { name: r3c1_0, ix: "-150.94475", iy: "17.97839", iz: "60.94475", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-4.37112, -11.60739, -9.53199] }
+                  args: { name: r3c1_1, ix: "-146.76158", iy: "6.22231", iz: "80.60889", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [4.35934, 10.829, 11.23367] }
+                  args: { name: r3c1_2, ix: "-170.60889", iy: "6.22231", iz: "56.76158", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-4.35934, 10.829, -11.23367] }
+                  args: { name: r3c1_3, ix: "-168.96081", iy: "2.18122", iz: "78.96081", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [-159.05898, 8.42106, 69.05898] }, args: { lvl: "1", name: r3c1 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r3c2
+        transform: { rotation: [180, 22.5, 112.5] }
+        lod:
+          bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [4.37112, -11.60739, 9.53199] }
+                  args: { name: r3c2_0, ix: "-146.76158", iy: "-6.22231", iz: "99.39111", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-4.37112, -11.60739, -9.53199] }
+                  args: { name: r3c2_1, ix: "-150.94475", iy: "-17.97839", iz: "119.05525", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [4.35934, 10.829, 11.23367] }
+                  args: { name: r3c2_2, ix: "-168.96081", iy: "-2.18122", iz: "101.03919", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-4.35934, 10.829, -11.23367] }
+                  args: { name: r3c2_3, ix: "-170.60889", iy: "-6.22231", iz: "123.23842", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [-159.05898, -8.42106, 110.94102] }, args: { lvl: "1", name: r3c2 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r3c3
+        transform: { rotation: [180, 22.5, 157.5] }
+        lod:
+          bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [4.37112, -11.60739, 9.53199] }
+                  args: { name: r3c3_0, ix: "-159.63406", iy: "-27.51235", iz: "141.21424", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-4.37112, -11.60739, -9.53199] }
+                  args: { name: r3c3_1, ix: "-172.57308", iy: "-33.0175", iz: "166.546", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [4.35934, 10.829, 11.23367] }
+                  args: { name: r3c3_2, ix: "-173.69384", iy: "-9.33529", iz: "145.73461", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-4.35934, 10.829, -11.23367] }
+                  args: { name: r3c3_3, ix: "-177.7777", iy: "-11.0311", iz: "168.53538", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [-170.99283, -20.70481, 155.85133] }, args: { lvl: "1", name: r3c3 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r3c4
+        transform: { rotation: [180, 22.5, -157.5] }
+        lod:
+          bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [4.37112, -11.60739, 9.53199] }
+                  args: { name: r3c4_0, ix: "172.57308", iy: "-33.0175", iz: "-166.546", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-4.37112, -11.60739, -9.53199] }
+                  args: { name: r3c4_1, ix: "159.63406", iy: "-27.51235", iz: "-141.21424", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [4.35934, 10.829, 11.23367] }
+                  args: { name: r3c4_2, ix: "177.7777", iy: "-11.0311", iz: "-168.53538", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-4.35934, 10.829, -11.23367] }
+                  args: { name: r3c4_3, ix: "173.69384", iy: "-9.33529", iz: "-145.73461", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [170.99283, -20.70481, -155.85133] }, args: { lvl: "1", name: r3c4 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r3c5
+        transform: { rotation: [180, 22.5, -112.5] }
+        lod:
+          bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [4.37112, -11.60739, 9.53199] }
+                  args: { name: r3c5_0, ix: "150.94475", iy: "-17.97839", iz: "-119.05525", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-4.37112, -11.60739, -9.53199] }
+                  args: { name: r3c5_1, ix: "146.76158", iy: "-6.22231", iz: "-99.39111", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [4.35934, 10.829, 11.23367] }
+                  args: { name: r3c5_2, ix: "170.60889", iy: "-6.22231", iz: "-123.23842", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-4.35934, 10.829, -11.23367] }
+                  args: { name: r3c5_3, ix: "168.96081", iy: "-2.18122", iz: "-101.03919", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [159.05898, -8.42106, -110.94102] }, args: { lvl: "1", name: r3c5 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r3c6
+        transform: { rotation: [180, 22.5, -67.5] }
+        lod:
+          bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [4.37112, -11.60739, 9.53199] }
+                  args: { name: r3c6_0, ix: "146.76158", iy: "6.22231", iz: "-80.60889", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-4.37112, -11.60739, -9.53199] }
+                  args: { name: r3c6_1, ix: "150.94475", iy: "17.97839", iz: "-60.94475", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [4.35934, 10.829, 11.23367] }
+                  args: { name: r3c6_2, ix: "168.96081", iy: "2.18122", iz: "-78.96081", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-4.35934, 10.829, -11.23367] }
+                  args: { name: r3c6_3, ix: "170.60889", iy: "6.22231", iz: "-56.76158", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [159.05898, 8.42106, -69.05898] }, args: { lvl: "1", name: r3c6 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      - node: r3c7
+        transform: { rotation: [180, 22.5, -22.5] }
+        lod:
+          bounds: [-0.3829, -0.2708, 0.9036, 0.3829, 0.2708, 1.0004]
+          rungs:
+            - error_m: 0
+              nodes:
+                - node: q0
+                  use: tier2_glass
+                  transform: { rotation: [4.37112, -11.60739, 9.53199] }
+                  args: { name: r3c7_0, ix: "159.63406", iy: "27.51235", iz: "-38.78576", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q1
+                  use: tier2_glass
+                  transform: { rotation: [-4.37112, -11.60739, -9.53199] }
+                  args: { name: r3c7_1, ix: "172.57308", iy: "33.0175", iz: "-13.454", x0: "-0.1952", y0: "-0.1381", z0: "0.9736", x1: "0.2013", y1: "0.1381", z1: "1.0005", b: "{b}" }
+                - node: q2
+                  use: tier2_glass
+                  transform: { rotation: [4.35934, 10.829, 11.23367] }
+                  args: { name: r3c7_2, ix: "173.69384", iy: "9.33529", iz: "-34.26539", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+                - node: q3
+                  use: tier2_glass
+                  transform: { rotation: [-4.35934, 10.829, -11.23367] }
+                  args: { name: r3c7_3, ix: "177.7777", iy: "11.0311", iz: "-11.46462", x0: "-0.1952", y0: "-0.0747", z0: "0.9797", x1: "0.1952", y1: "0.0747", z1: "1.0005", b: "{b}" }
+            - error_m: 0.000773
+              nodes:
+                - { node: t, use: tier_tile_glass, transform: { rotation: [170.99283, 20.70481, -24.14867] }, args: { lvl: "1", name: r3c7 }, material: { color: [1, 0.45, "{b}"] } }
+            - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
+      # tiers_glass: end

@@ -244,7 +244,7 @@ granted by a shell or a host that wants to let it ask).
     (1 - t)^3.5 at transparency t; over it the sea's own colour, the glint and the sky. In the
     floor's own shader, it has the floor's own coastline (each relief tier's, too) and nothing to
     fight in depth. The transparency reaches its shader in the look's colour (the look animation's
-    segments, in twentieths).
+    segments, in twentieths), and the relief tiers' in tenths (below).
   - **The ground is a little further in depth** than its place (5e-4 of the clip range in its
     vertex shader), so the low clouds 2.5 km up win the depth test where its triangles stand
     steep to the view, near the limb and the poles.
@@ -282,13 +282,24 @@ granted by a shell or a host that wants to let it ask).
   - The tiers are on by default where the host's network reaches cvcpkg.org (`bin/earth` and the
     web page allow it). There are three sets of ladders, one for each of the sea's three ways (by
     the transparency: 0, between, 100): `tiers` (the ocean's tiles), `tiers_floor` (the sea floor's,
-    `E_FLOOR`) and `tiers_glass` (the floor under see-through water, `E_GLASS`, at 60: a tile, made
-    as the view wants it, can't follow the look), written by
-    `tools/make_tiles.py nodes [--suffix _floor|_glass]`;
-    the one for the sea shown has a count of 1, the others 0. Without the network or with
-    `--no-tiers` every count is 0, so nothing is fetched and the atlas draws.
-  - A tile's look is the default's (relief 18, no grid): the look rides an animation of the
-    globe's colour, which the tiles, made from a prototype as the view wants them, can't follow.
+    `E_FLOOR`) and the see-through sea's (the floor under see-through water, `E_GLASS`), all written
+    by `tools/make_tiles.py nodes` (its docstring has the three commands). The one for the sea shown
+    has a count of 1, the others 0. Without the network or with `--no-tiers` every count is 0, so
+    nothing is fetched and the atlas draws.
+  - The see-through sea's tiles follow the transparency in tenths. A tile, made from a prototype as
+    the view wants it, can't follow the look's animation, so its transparency is fixed when it's
+    made. The see-through sea's ladders are therefore a prototype, `tiers_glass_set`, whose arg is
+    its tiles' transparency (their colour's blue, as the globe's). The `tiers_glass` node has it once
+    for each tenth, 10 to 90 percent, each with a count of its own (`fx.tiers_glass_10` to `_90`).
+    The tenth nearest the slider has 1, so only its ladders are made, and a new tenth's tiles are
+    fetched from the data cache as any rung's are. A twentieth between two tenths (15, 25 ... 95)
+    takes the upper; the globe there shows the slider's own twentieth.
+  - The tenths cost loading time: the document holds each tenth's whole quadtree, tiles and shaders,
+    from the moment it loads, though none is made until it is drawn. On the pre-release arigl a
+    snapshot loads in about 6.2 s and 670 MB against 3.2 s and 490 MB with the one see-through set
+    (llvmpipe, 32 cores).
+  - A tile's look is otherwise the default's (relief 18, no grid): the look rides an animation of
+    the globe's colour, which the tiles can't follow.
   - The day map in the tiles is NASA's 5400-texel one enlarged: the finer tiers' detail is the
     relief's.
 - **The zoom** puts the orbit camera's centre on the place and works out its angles from the
@@ -354,7 +365,8 @@ file's URL and checksum.
   same NASA images and ETOPO's 60 arc-second grid for tiers 1 and 2, its 30 arc-second one,
   `noaa-etopo-2022-30s`, for tier 3; under a minute, a minute and two and a half minutes, about
   1.1 GB of memory, the GeoTIFF read a window at a time) and writes the tier 1 ladders into
-  `components/earth_view.ari` (`nodes`). The `earth-relief-l1`, `-l2` and `-l3` cvcpkg packages
+  `components/earth_view.ari` (`nodes`, once for each of the three sets; its docstring has the
+  commands). The `earth-relief-l1`, `-l2` and `-l3` cvcpkg packages
   (recipes in cy-pca/graphics-assets, published under cy-pca) hold the tiles; the component names
   them by `cvcpkg://` at a pinned version, and the host fetches them at run time.
 - `tools/make_sphere.py` makes the sphere mesh, and `tools/render-frames.sh` the terminal frames
