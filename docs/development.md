@@ -46,6 +46,16 @@ ARI_OLD=~/deps/bin/ari ARIGL=... ARI=... bash tests/speech.sh       # also an ar
 libcvc's fake provider, so it needs no engine, no model and no GPU:
 
 - `tests/fixtures/two_sounds.wav` is what `tools/make_speech_fixture.py` makes;
+- on a host without SP0 (arigl or ari, whichever lacks it, and `ARI_OLD`): the documents load with
+  only the optional requirements' notes, their tests pass on the no-speech path (both components'
+  `asks_the_host` prints `speech-none-ran: ...` there), and in ari each component says the host has
+  no speech service. A host before 4.0.23 fails a test run on any optional requirement it lacks
+  ([transfix/libcvc#2061](https://github.com/transfix/libcvc/pull/2061) made them notes), so on
+  4.0.21 and 4.0.22 those tests are skipped, saying why;
+- `bin/speech --dry-run`: `arigl run` on a display, `ari run` in a terminal;
+
+The rest needs an arigl with SP0:
+
 - `arigl check` and `ari check` of the three documents: no warning but the optional requirements'
   notes;
 - each document's own `tests:` block, in `arigl test` and `ari test` with `CVC_SPEECH_FAKE=1`, and
@@ -55,9 +65,6 @@ libcvc's fake provider, so it needs no engine, no model and no GPU:
   `speech-noprovider-ran: ...`), and the script fails a run whose report lacks them;
 - snapshots with the fake provider: each document in an arigl window (PNGs), and each component in
   ari, its text checked for the window and the fake's model;
-- with `ARI_OLD`, an ari without SP0 (4.0.21 or 4.0.23): the documents load, and each component
-  says the host has no speech service;
-- `bin/speech --dry-run`: `arigl run` on a display, `ari run` in a terminal.
 
 Its reports, logs and pictures go to `$EARTH_TEST_OUT` as `tests/run.sh`'s do, each named
 `speech-*`, and `CVC_ARI_COVERAGE` works as there.
@@ -77,11 +84,11 @@ moment ends each sound.
 
 **It needs a host with libcvc's speech service, SP0**
 ([transfix/libcvc#2068](https://github.com/transfix/libcvc/pull/2068)), and no release has it yet.
-The script asks `"$ARIGL" info --functions` for `speech.caps` and, when it is not there, skips
-everything and says why: the SP0 branch reports the released version, 4.0.23, so the version
-cannot tell. CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs it after
-`tests/run.sh` on the packaged hosts, so it skips there until a libcvc release with SP0 is on
-cvcpkg.
+The script asks `"$ARIGL" info --functions` for `speech.caps` (the SP0 branch reports the released
+version, 4.0.23, so the version cannot tell) and, when it is not there, runs the no-speech checks
+above and skips the rest, saying why. CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))
+runs it after `tests/run.sh` on the packaged hosts (4.0.23), so CI checks the no-speech path until
+a libcvc release with SP0 is on cvcpkg.
 
 **On Windows, with a local SP0 build.** Until then, test against a libcvc build of SP0's branch
 (`feat/speech-sp0`):

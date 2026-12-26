@@ -2,31 +2,35 @@
 # tests/speech.sh: the speech components and their app, from this checkout.
 #
 #   ARIGL=/path/to/arigl ARI=/path/to/ari tests/speech.sh      # default: arigl and ari on PATH
-#   ARI_OLD=/path/to/ari tests/speech.sh                        # also 6, with an ari without SP0
+#   ARI_OLD=/path/to/ari tests/speech.sh                        # also 2 with an ari without SP0
 #
 # The documents are components/speech_transcribe.ari, components/speech_speak.ari and
 # apps/speech/main.ari. They need libcvc's speech service (SP0): a host whose `info --functions`
-# lists speech.caps. With an arigl that has none, every check but the fixture's is skipped, with
-# the reason, so CI passes until cvcpkg's hosts carry it (no version number tells an SP0 host
-# apart). SP0's fake provider, which a host takes from CVC_SPEECH_FAKE=1 in its environment as it
-# starts (a document can't turn it on), hears each sound in a recording as "sound N" and speaks
-# text as tones: no model and no GPU.
+# lists speech.caps (no version number tells an SP0 host apart). On a host without it they load,
+# say the host has no speech service, and their tests take their no-speech paths; that is what CI
+# checks until cvcpkg's hosts carry SP0, and the runs with SP0's fake provider are skipped, saying
+# why. The fake, which a host takes from CVC_SPEECH_FAKE=1 in its environment as it starts (a
+# document can't turn it on), hears each sound in a recording as "sound N" and speaks text as
+# tones: no model and no GPU.
 #
-#  1. tests/fixtures/two_sounds.wav is what tools/make_speech_fixture.py makes; arigl has the
-#     speech forms (else the rest is skipped);
-#  2. arigl check and ari check: the three documents load, with no warning but the optional
-#     requirements a host lacks (ari has no stream verbs, so no microphone);
-#  3. with the fake provider, each document's tests: block in arigl test, then in ari test;
-#  4. arigl test without it: the same tests on a host with the service and no provider. A test
-#     that needs the fake (or needs no provider) returns at once without it (or with it) and
-#     passes, so in 3 and 4 the tests that show the mode print a line as their last form
-#     ("speech-fake-ran: ...", "speech-noprovider-ran: ..."), and each run's report must have them;
-#  5. snapshots with the fake provider: each component in an arigl window (a PNG), and in ari
-#     (its text checked, and drawn as a PNG);
-#  6. with ARI_OLD, an ari without SP0: the documents load, with notes, and each component says
-#     the host has no speech service;
-#  7. bin/speech --dry-run: arigl run on a display, ari run in a terminal (arigl --terminal has no
+# A test that returns at a guard passes, so the tests that show a mode print a line as their last
+# form ("speech-fake-ran: ...", "speech-noprovider-ran: ...", "speech-none-ran: ..."), and each
+# run's report must have them.
+#
+#  1. tests/fixtures/two_sounds.wav is what tools/make_speech_fixture.py makes;
+#  2. hosts without SP0: arigl or ari (whichever has no speech service) and ARI_OLD, if set (an ari
+#     4.0.21 or 4.0.23 from cvcpkg): the documents load with notes, their tests pass on the
+#     no-speech path (a host before 4.0.23 fails a test run on an optional requirement it lacks,
+#     so there they are skipped), and in ari each component says the host has no speech service;
+#  3. bin/speech --dry-run: arigl run on a display, ari run in a terminal (arigl --terminal has no
 #     speech service).
+# The rest needs an arigl with SP0 (and ari's parts an ari with it):
+#  4. arigl check and ari check: the three documents load, with no warning but the optional
+#     requirements a host lacks (ari has no stream verbs, so no microphone);
+#  5. with the fake provider, each document's tests: block in arigl test, then in ari test;
+#  6. arigl test without it: the same tests on a host with the service and no provider;
+#  7. snapshots with the fake provider: each component in an arigl window (a PNG), and in ari
+#     (its text checked, and drawn as a PNG).
 #
 # Outputs (reports, logs, pictures) go to $EARTH_TEST_OUT, as tests/run.sh's do, each named
 # speech-*. With CVC_ARI_COVERAGE=DIR every host run writes its document coverage there. From Git
@@ -72,7 +76,7 @@ has_speech() {
   grep -qE '^ +speech\.caps$' <<<"$fns"
 }
 
-# --- 1. the fixture and the hosts -------------------------------------------------------------
+# --- 1. the fixture ---------------------------------------------------------------------------------
 
 # The fixture first: it needs no speech service.
 fixture=tests/fixtures/two_sounds.wav
@@ -85,21 +89,7 @@ else
   fail "$fixture is not what tools/make_speech_fixture.py makes" "$work/fixture.txt"
 fi
 
-if ! has_speech "$ARIGL"; then
-  skip "speech: $ARIGL has no speech service (no speech.caps in its info --functions; SP0 adds it)"
-  finish
-  exit
-fi
-ari_speech=
-if [ -z "$ARI" ]; then
-  skip "speech: ari's checks, tests and snapshots: no ari (set ARI)"
-elif has_speech "$ARI"; then
-  ari_speech=1
-else
-  skip "speech: ari's checks, tests and snapshots: $ARI has no speech service (no SP0)"
-fi
-
-# --- 2. loading -------------------------------------------------------------------------------
+# --- helpers ---------------------------------------------------------------------------------
 
 # loads HOSTNAME HOST DOC NAME: HOST check DOC exits 0 with no warning but the optional
 # requirements' notes (lib.sh's warnings).
@@ -115,12 +105,124 @@ loads() {
     fail "$what check $doc" "$log"
   fi
 }
+# term NAME HOST DOC [VAR=VALUE...]: an ari snapshot of DOC with those in its environment, its
+# text in $out/NAME.txt, drawn as $out/NAME.png; the text then ends its last line, so that a
+# failure's listing of it (lib.sh's fail) does not run into the next report line
+term() {
+  local name=$1 host=$2 doc=$3
+  shift 3
+  env -u CVC_SPEECH_FAKE COLORTERM=truecolor TERM=xterm-256color "$@" "$host" snapshot --ansi \
+    --width 80 --height 32 --frames 20 "$doc" >"$out/$name.txt" 2>"$out/$name.log"
+  [ -z "$pil" ] || python3 -P tests/ansi2png.py "$out/$name.txt" "$out/$name.png" ${font:+--font "$font"}
+  [ -z "$(tail -c 1 "$out/$name.txt")" ] || echo >>"$out/$name.txt"
+}
+# launched NAME FILE HOST: FILE's command is HOST's `run` on the app, with no --terminal.
+launched() {
+  local name=$1 file=$2 host=$3
+  if grep -qE "(^|[/\\])$host(\\.exe)? 'run'" "$file" && grep -qF "apps/speech/main.ari'" "$file" &&
+     ! grep -qF "'--terminal'" "$file"; then
+    pass "$name"
+  else
+    fail "$name" "$file"
+  fi
+}
+
+# --- 2. hosts without SP0 ---------------------------------------------------------------------
+
+# old_test WHAT HOST DOC NAME [FLAGS...]: HOST test DOC on a host without the speech service, each
+# test on its no-speech path. A host before libcvc 4.0.23 fails a test run on any optional
+# requirement it lacks (transfix/libcvc#2061 made them notes), so there the run is skipped,
+# saying why.
+old_test() {
+  local what=$1 host=$2 doc=$3 n=$4 log
+  shift 4
+  log=$out/speech-test-$what-$n.txt
+  env -u CVC_SPEECH_FAKE "$host" test "$@" "$doc" >"$log" 2>&1
+  echo "exit $?" >>"$log"
+  if grep -q '^exit 0$' "$log"; then
+    pass "$what test, no speech service: $doc $(grep -o '([0-9]* tests*, [0-9.]* s)' "$log" | head -1)"
+  elif grep -q 'load warning: optional requirement' "$log"; then
+    skip "$what test, no speech service: $doc: this host fails a test run on an optional requirement it lacks (libcvc before 4.0.23)"
+  else
+    fail "$what test, no speech service: $doc" "$log"
+  fi
+}
+# without_sp0 WHAT HOST [TEST FLAGS...]: on HOST, which has no speech service, the documents load
+# with notes, their tests pass, and both components' asks_the_host reached its no-speech branch
+# ("speech-none-ran: ..."); in an ari, each component says so in its window.
+without_sp0() {
+  local what=$1 host=$2 i n
+  shift 2
+  for i in "${!docs[@]}"; do loads "$what" "$host" "${docs[$i]}" "${names[$i]}"; done
+  for i in "${!docs[@]}"; do old_test "$what" "$host" "${docs[$i]}" "${names[$i]}" "$@"; done
+  for n in transcribe speak; do
+    if grep -q '^exit 0$' "$out/speech-test-$what-$n.txt"; then
+      check "$what test, no speech service: $n's asks_the_host reached its no-speech branch" \
+        "$out/speech-test-$what-$n.txt" "speech-none-ran: $n asks_the_host"
+    fi
+  done
+  case $what in
+    arigl*) return ;;
+  esac
+  for i in 0 1; do
+    n=${names[$i]}
+    term "speech-$what-$n" "$host" "${docs[$i]}"
+    check "$what without SP0: ${docs[$i]} says the host has no speech service" \
+      "$out/speech-$what-$n.txt" "has no speech"
+  done
+}
+if ! has_speech "$ARIGL"; then without_sp0 arigl "$ARIGL" --width 640 --height 480 --timeout 120; fi
+if [ -n "$ARI" ] && ! has_speech "$ARI"; then without_sp0 ari "$ARI" --timeout 120; fi
+if [ -z "${ARI_OLD:-}" ]; then
+  skip "an ari without SP0: set ARI_OLD (ari 4.0.21 or 4.0.23 from cvcpkg)"
+elif has_speech "$ARI_OLD"; then
+  skip "an ari without SP0: $ARI_OLD has the speech service"
+else
+  without_sp0 ari-old "$ARI_OLD" --timeout 120
+fi
+
+# --- 3. the launcher --------------------------------------------------------------------------
+
+if [ ! -f bin/speech ]; then
+  fail "bin/speech: no launcher"
+else
+  # SPEECH_ARI and SPEECH_ARIGL name the hosts for it, as EARTH_* do for bin/earth
+  SPEECH_ARIGL=$ARIGL SPEECH_ARI=$ARI DISPLAY=:0 sh bin/speech --dry-run >"$out/speech-launcher.txt" 2>&1
+  launched "bin/speech: arigl run on a display, the app" "$out/speech-launcher.txt" arigl
+  if [ -n "$ARI" ]; then
+    SPEECH_ARIGL=$ARIGL SPEECH_ARI=$ARI DISPLAY= WAYLAND_DISPLAY= sh bin/speech --dry-run --terminal \
+      >"$out/speech-launcher-term.txt" 2>&1
+    launched "bin/speech --terminal: ari run (not arigl --terminal, which has no speech service)" \
+      "$out/speech-launcher-term.txt" ari
+  else
+    skip "bin/speech --terminal: no ari (set ARI)"
+  fi
+fi
+
+# --- the rest needs an arigl with SP0 ----------------------------------------------------------
+
+if ! has_speech "$ARIGL"; then
+  skip "speech: the fake provider's runs: $ARIGL has no speech service (no speech.caps in its info --functions; SP0 adds it)"
+  finish
+  exit
+fi
+ari_speech=
+if [ -z "$ARI" ]; then
+  skip "speech: ari's checks, tests and snapshots: no ari (set ARI)"
+elif has_speech "$ARI"; then
+  ari_speech=1
+else
+  skip "speech: ari's fake-provider checks, tests and snapshots: $ARI has no speech service (no SP0; 2 ran it without)"
+fi
+
+# --- 4. loading -------------------------------------------------------------------------------
+
 for i in "${!docs[@]}"; do
   loads arigl "$ARIGL" "${docs[$i]}" "${names[$i]}"
   [ -n "$ari_speech" ] && loads ari "$ARI" "${docs[$i]}" "${names[$i]}"
 done
 
-# --- 3. and 4. the documents' tests -----------------------------------------------------------
+# --- 5. and 6. the documents' tests -----------------------------------------------------------
 
 # doc_test NAME WHAT COMMAND...: a test run's report in $out/NAME.txt, graded as tests/run.sh's
 # doc_test grades one (its exit status).
@@ -177,7 +279,7 @@ ran speech-test-arigl-noprovider-speak "arigl test, no provider: Speak's tests o
 ran speech-test-arigl-noprovider-app "arigl test, no provider: the app's tests of it" \
   "speech-noprovider-ran: app without_a_provider_both_say_so"
 
-# --- 5. snapshots -----------------------------------------------------------------------------
+# --- 7. snapshots -----------------------------------------------------------------------------
 
 # picture NAME PNG: a picture was drawn, more than a flat colour (counted with Pillow, where
 # there is one).
@@ -198,17 +300,6 @@ sys.exit(0 if colours >= 8 else 1)
 EOF
   if [ $? = 0 ]; then pass "$name ($(tail -1 "$work/pic.txt"))"; else fail "$name" "$work/pic.txt"; fi
 }
-# term NAME HOST DOC [VAR=VALUE...]: an ari snapshot of DOC with those in its environment, its
-# text in $out/NAME.txt, drawn as $out/NAME.png; the text then ends its last line, so that a
-# failure's listing of it (lib.sh's fail) does not run into the next report line
-term() {
-  local name=$1 host=$2 doc=$3
-  shift 3
-  env -u CVC_SPEECH_FAKE COLORTERM=truecolor TERM=xterm-256color "$@" "$host" snapshot --ansi \
-    --width 80 --height 32 --frames 20 "$doc" >"$out/$name.txt" 2>"$out/$name.log"
-  [ -z "$pil" ] || python3 -P tests/ansi2png.py "$out/$name.txt" "$out/$name.png" ${font:+--font "$font"}
-  [ -z "$(tail -c 1 "$out/$name.txt")" ] || echo >>"$out/$name.txt"
-}
 
 for i in "${!docs[@]}"; do
   n=${names[$i]}
@@ -225,50 +316,6 @@ if [ -n "$ari_speech" ]; then
   term speech-ari-speak "$ARI" components/speech_speak.ari CVC_SPEECH_FAKE=1
   check "ari snapshot, the fake provider: Speak and the fake model" "$out/speech-ari-speak.txt" \
     "Speak" "fake-tts"
-fi
-
-# --- 6. an ari without SP0 --------------------------------------------------------------------
-
-if [ -z "${ARI_OLD:-}" ]; then
-  skip "an ari without SP0: set ARI_OLD (ari 4.0.21 or 4.0.23 from cvcpkg)"
-elif has_speech "$ARI_OLD"; then
-  skip "an ari without SP0: $ARI_OLD has the speech service"
-else
-  for i in "${!docs[@]}"; do loads ari-old "$ARI_OLD" "${docs[$i]}" "${names[$i]}"; done
-  for i in 0 1; do
-    n=${names[$i]}
-    term "speech-ari-old-$n" "$ARI_OLD" "${docs[$i]}"
-    check "ari without SP0: ${docs[$i]} says the host has no speech service" \
-      "$out/speech-ari-old-$n.txt" "has no speech"
-  done
-fi
-
-# --- 7. the launcher --------------------------------------------------------------------------
-
-# launched NAME FILE HOST: FILE's command is HOST's `run` on the app, with no --terminal.
-launched() {
-  local name=$1 file=$2 host=$3
-  if grep -qE "(^|[/\\])$host(\\.exe)? 'run'" "$file" && grep -qF "apps/speech/main.ari'" "$file" &&
-     ! grep -qF "'--terminal'" "$file"; then
-    pass "$name"
-  else
-    fail "$name" "$file"
-  fi
-}
-if [ ! -f bin/speech ]; then
-  fail "bin/speech: no launcher"
-else
-  # SPEECH_ARI and SPEECH_ARIGL name the hosts for it, as EARTH_* do for bin/earth
-  SPEECH_ARIGL=$ARIGL SPEECH_ARI=$ARI DISPLAY=:0 sh bin/speech --dry-run >"$out/speech-launcher.txt" 2>&1
-  launched "bin/speech: arigl run on a display, the app" "$out/speech-launcher.txt" arigl
-  if [ -n "$ARI" ]; then
-    SPEECH_ARIGL=$ARIGL SPEECH_ARI=$ARI DISPLAY= WAYLAND_DISPLAY= sh bin/speech --dry-run --terminal \
-      >"$out/speech-launcher-term.txt" 2>&1
-    launched "bin/speech --terminal: ari run (not arigl --terminal, which has no speech service)" \
-      "$out/speech-launcher-term.txt" ari
-  else
-    skip "bin/speech --terminal: no ari (set ARI)"
-  fi
 fi
 
 finish

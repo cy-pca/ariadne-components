@@ -425,8 +425,9 @@ on_tick: |
 # each putting back what it changed; a job's end is waited for until on_tick has taken it.
 #
 # A test that returns at a guard passes, so a run without the fake (or with it) passes too. Those
-# that show a mode was the one asked for print it as their last form, "speech-fake-ran: ..." or
-# "speech-noprovider-ran: ...", and tests/speech.sh looks for the lines in the run's report. Each
+# that show a mode was the one asked for print it as their last form, "speech-fake-ran: ...",
+# "speech-noprovider-ran: ..." or, on a host without the speech service, "speech-none-ran: ...",
+# and tests/speech.sh looks for the lines in the run's report. Each
 # wait for the first tick asserts that it came: the guards after it read what that tick wrote.
 tests:
   asks_the_host: |
@@ -436,7 +437,9 @@ tests:
     (assert (= (state-get "speak.ready") "1") "speak.ready: the first tick never came")
     (is "speak.has_speech" (if (has? "speech.caps") "1" "0"))
     (if (= (state-get "speak.has_speech") "0")
-      (assert (not (= (sp-get "speak.no_speech") "")) "no speech, and the window says why")
+      (begin
+        (assert (string.contains (sp-get "speak.no_speech") "no speech service") (sp-get "speak.no_speech"))
+        (print "speech-none-ran: speak asks_the_host"))
       #f)
     (if (= (state-get "speak.has_speech") "1")
       (if (= (sp-get "speech.caps.providers") "")

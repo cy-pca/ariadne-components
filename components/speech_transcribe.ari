@@ -604,8 +604,9 @@ on_tick: |
 # such a program.
 #
 # A test that returns at a guard passes, so a run without the fake (or with it) passes too. Those
-# that show a mode was the one asked for print it as their last form, "speech-fake-ran: ..." or
-# "speech-noprovider-ran: ...", and tests/speech.sh looks for the lines in the run's report. Each
+# that show a mode was the one asked for print it as their last form, "speech-fake-ran: ...",
+# "speech-noprovider-ran: ..." or, on a host without the speech service, "speech-none-ran: ...",
+# and tests/speech.sh looks for the lines in the run's report. Each
 # wait for the first tick asserts that it came: the guards after it read what that tick wrote.
 tests:
   asks_the_host: |
@@ -622,7 +623,9 @@ tests:
           (is "transcribe.no_provider" ""))
         (assert (string.starts-with (state-get "transcribe.model_ids") "auto") (state-get "transcribe.model_ids"))
         (assert (not (= (state-get "transcribe.model_info") "")) "the model's line"))
-      (assert (string.contains (state-get "transcribe.no_speech") "no speech service") (state-get "transcribe.no_speech")))
+      (begin
+        (assert (string.contains (state-get "transcribe.no_speech") "no speech service") (state-get "transcribe.no_speech"))
+        (print "speech-none-ran: transcribe asks_the_host")))
 
   times_and_sizes: |
     (defun is (s want) (assert (= (tr-time s) want) (string.join (list (str s) "reads" (tr-time s) "not" want) " ")))

@@ -10,9 +10,9 @@ name: ci
 #              artifact `screenshots`. Then the documents' own tests: blocks (arigl test). Every
 #              host run writes an Ariadne coverage shard (CVC_ARI_COVERAGE), kept as the artifact
 #              `ari-coverage-shards`. Then tests/speech.sh: the speech components and their app in
-#              the same hosts, against libcvc's fake speech provider (CVC_SPEECH_FAKE=1), their
-#              pictures with the earth's. It skips, saying why, while cvcpkg's arigl has no speech
-#              service (libcvc's SP0).
+#              the same hosts. While cvcpkg's hosts have no speech service (libcvc's SP0) it checks
+#              that the documents load, pass their tests on the no-speech path and say so, and
+#              skips, saying why, the runs against SP0's fake provider (CVC_SPEECH_FAKE=1).
 #   ari-coverage
 #              libcvc's reusable document-coverage lane over those shards, gating
 #              components/**/*.ari and apps/**/*.ari, the speech documents reported apart
