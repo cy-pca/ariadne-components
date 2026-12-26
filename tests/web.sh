@@ -108,8 +108,15 @@ check_png "web: the zoom framing in the browser" "$out/web-zoom.png" \
 if [ -z "$tiers" ]; then
   skip "web: the relief tiers: this arigl-web has no cvcpkg:// scene files (libcvc after 4.0.21)"
 else
-  "$pw/bin/node" "$root/tests/web_shot.js" "$pw" "http://127.0.0.1:$port/$zoom" "$out/web-tiers.png" 60 800x500 \
-    >"$out/web-tiers-console.txt" 2>"$out/web-tiers-shot.err"
+  # Smaller than the other shots: a frame drawn from the tiles takes minutes on the runner's
+  # software rasterizer (its cost is the pixels'), and it timed out now and then at 800 x 500.
+  # Once more if it still does.
+  for try in 1 2; do
+    "$pw/bin/node" "$root/tests/web_shot.js" "$pw" "http://127.0.0.1:$port/$zoom" "$out/web-tiers.png" 60 560x350 \
+      >"$out/web-tiers-console.txt" 2>"$out/web-tiers-shot.err"
+    [ -s "$out/web-tiers.png" ] && break
+    cp "$out/web-tiers-shot.err" "$out/web-tiers-shot-$try.err"
+  done
   if [ -s "$out/web-tiers.png" ]; then pass "web: the zoomed page with the relief tiers ran"; else fail "web: no picture with the tiers" "$out/web-tiers-shot.err"; fi
   check_not "web: ... no page error, no failed load" "$out/web-tiers-console.txt" "[pageerror]" "failed to load" "Shader" "ERR|"
   check "web: ... their packages asked of the page's origin" "$out/web-server.log" "GET /v1/packages/earth-relief-l1/latest?"

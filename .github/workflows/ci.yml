@@ -134,7 +134,7 @@ jobs:
 
   web:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40   # 16 to 21 minutes as a rule; room for the tiers' shot taken twice
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-cvcpkg
