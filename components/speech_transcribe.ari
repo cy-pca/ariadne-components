@@ -1,0 +1,987 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/transfix/libcvc/master/src/cvc/ariadne/schema/ari.v1.schema.json
+#
+# speech_transcribe.ari: speech to text, in a window. What is said into the microphone, or in a
+# recording, becomes a transcript, with a row for each segment and its times.
+#
+# Where the speech comes from (Source):
+#
+#   Microphone   a stream of its own (48 kHz mono), captured from the input picked or from a 440 Hz
+#                test tone, and listened to as it comes (speech-listen): what is being said shows
+#                as it is heard, and each line joins the transcript once it is final. Only the
+#                hosts that capture audio have it: arigl and ariglx windows, arigl test and
+#                arigl-web. ari has none.
+#   Recording    a file the user opens (Open...), one fetched from a URL (Fetch, up to 1 MiB, where
+#                the host's network reaches it), or a clip a document kept (speech://clip/N,
+#                written to transcribe.source.uri and asked for with the request
+#                "transcribe-uri"), transcribed as a job (speech.transcribe-start). libcvc's SP0
+#                reads WAV files only: another format ends with "... is not a WAV file".
+#
+# The model is the user's choice (speech.prefs asr_model, which the host keeps for every
+# document), else auto: the first model the host has, on this device first. A pick in the Model
+# combo becomes their choice. The Chosen line says which model ran, by which provider, where and
+# why.
+#
+#   arigl run components/speech_transcribe.ari        # alone, with the microphone
+#   ari run components/speech_transcribe.ari          # a terminal: recordings only
+#   apps/speech/main.ari                              # beside Speak, whose clips it transcribes
+#
+# Hosts: the speech forms are libcvc's SP0 (speech.*, speech-listen), in ari, arigl, arigl-web and
+# ariglx; arigl --terminal has none. Every name this document calls is an optional requirement, so
+# an older host loads it, and a line says what it lacks. SP0's one provider is a fake for tests,
+# which a host has when its environment holds CVC_SPEECH_FAKE=1: it hears each sound as "sound N".
+#
+# A program drives it as its buttons do: transcribe.request, which each tick reads and empties, is
+# "mic-start", "mic-stop", "transcribe-uri", "cancel" or "clear". Its state is under transcribe.*;
+# the forms write the choice they made at speech.* beside it. A relative file:// URI in
+# transcribe.source.uri resolves against the host's working folder, not this document's.
+
+meta:
+  name: Transcribe
+  min_libcvc: "4.0.21"
+  description: Speech to text, from the microphone or a recording, with the times of each segment.
+
+requires:
+  # libcvc's speech forms (SP0); without them, a line says the host has none
+  - name: speech.caps
+    optional: true
+  - name: speech.models
+    optional: true
+  - name: speech.prefs
+    optional: true
+  - name: speech.prefs-set
+    optional: true
+  - name: speech.transcribe-start
+    optional: true
+  - name: speech-listen
+    optional: true
+  - name: speech-stop
+    optional: true
+  - name: job.cancel
+    optional: true
+  # the microphone: a stream it captures into (the cvcGL hosts)
+  - name: stream-open
+    optional: true
+  - name: stream-capture-audio
+    optional: true
+  - name: stream-set-muted
+    optional: true
+  - name: stream-close
+    optional: true
+  # Open... and Fetch
+  - name: file-pick
+    optional: true
+  - name: file-forget
+    optional: true
+  - name: http-request
+    optional: true
+  - name: "net-allowed?"
+    optional: true
+  - name: net
+    optional: true
+  # Copy
+  - name: clipboard-set
+    optional: true
+  # the tests: the fixture recording's bytes, as a dataset (AppRuntime's verbs)
+  - name: data-load
+    optional: true
+  - name: data-status
+    optional: true
+  - name: data-files
+    optional: true
+  - name: data-file
+    optional: true
+
+args:
+  stream: {type: string, default: "", help: "an f32 audio stream's token to listen to, in place of opening the microphone"}
+
+state:
+  transcribe.has_speech: "0"        # 1 where the host has the speech forms (init)
+  transcribe.no_speech: ""          # ... and where it has none, the line that says so
+  transcribe.no_provider: ""        # the forms, but no provider to run them
+  transcribe.can_mic: "0"           # 1 where the microphone can be listened to
+  transcribe.mic_why: ""            # ... and where it can't, why
+  transcribe.ready: ""              # 1 once the first tick has asked the host what it has
+  transcribe.request: ""            # what a program asks for (on_tick reads and empties it)
+  transcribe.error: ""
+  transcribe.text: ""               # the transcript
+  transcribe.rows: "0"              # the table's rows built so far, each at rows.<i>.0, .1 and .2
+  transcribe.rows_want: "0"         # ... and how many transcribe.segments (data) make
+  transcribe.selected: ""
+  transcribe.source.kind: Recording # Microphone or Recording
+  transcribe.source.handle: ""      # the file picked (file-pick's handle)
+  transcribe.source.name: ""
+  transcribe.source.type: ""
+  transcribe.source.size: ""
+  transcribe.source.duration: ""    # seconds, once transcribed
+  transcribe.source.url: ""         # Fetch's
+  transcribe.source.uri: ""         # a clip or a file, for the request "transcribe-uri"
+  transcribe.source.stream: ""      # a stream to listen to in place of the microphone
+  transcribe.source.label: ""       # the recording's name, type, size and length
+  transcribe.mic.device: "0"        # an index into the host's capture devices, or tone
+  transcribe.mic.muted: "0"
+  transcribe.mic.token: ""          # the stream listened to
+  transcribe.mic.own: "0"           # 1 when this window opened it (so closes it)
+  transcribe.mic.open: "0"          # 1 while listening
+  transcribe.mic.started: "0"       # when it started (seconds since 1970)
+  transcribe.mic.note: ""           # a note when no sound arrives
+  transcribe.mic.seen: ""           # the count of final lines the transcript last took in
+  transcribe.mic.skip: "0"          # the final lines, and the segments, Clear took away
+  transcribe.mic.skip_segs: "0"
+  transcribe.mic.taken: ""          # the listening job whose end has been taken in
+  transcribe.model: auto
+  transcribe.model_ids: auto        # the Model combo's options, one a line
+  transcribe.model_info: ""
+  transcribe.language: auto
+  transcribe.languages: auto        # the Language combo's options, one a line
+  transcribe.live.status: ""        # speech-listen's keys (partial, final, finals, heard, ...)
+  transcribe.live.partial: ""
+  transcribe.live.busy: "0"         # 1 until the listener has ended (Stop takes a frame or two)
+  transcribe.job.busy: "0"         # speech.transcribe-start's keys (status, progress, ...)
+  transcribe.job.pid: ""
+  transcribe.job.taken: ""          # the job whose end has been taken in
+
+functions: |
+  (defun pad2 (n) (if (< n 10) (string.join (list "0" (str n)) "") (str n)))
+  ; S seconds as M:SS.T, to the tenth below: 75.25 is 1:15.2
+  (defun tr-time (s)
+    (set tenths (int (math.floor (* (float s) 10.0))))
+    (set m (int (math.floor (/ tenths 600.0))))
+    (set rest (- tenths (* m 600)))
+    (set sec (int (math.floor (/ rest 10.0))))
+    (string.join (list (str m) ":" (pad2 sec) "." (str (- rest (* sec 10)))) ""))
+  ; N bytes as text: 980 bytes, 50 KB, 3.2 MB
+  (defun tr-size (n)
+    (if (< n 1024) (string.join (list (str n) " bytes") "")
+      (if (< n 1048576) (string.join (list (str (math.round (/ n 1024.0))) " KB") "")
+        (string.join (list (str (/ (math.round (/ n 104857.6)) 10.0)) " MB") ""))))
+  ; a state key's number, 0 while it holds none
+  (defun tr-int (k)
+    (set v (state-get k))
+    (if (or (is-null v) (= v "")) 0 (int v)))
+  (defun tr-num (k)
+    (set v (state-get k))
+    (if (or (is-null v) (= v "")) 0.0 (float v)))
+  (defun tr-fail (e) (state-set "transcribe.error" (get-attr e "message")))
+  ; #t, and the error says so, while a recording is being transcribed: one job at a time, and
+  ; what would start another leaves the source's keys as they are
+  (defun tr-job-busy ()
+    (if (= (state-get "transcribe.job.busy") "1")
+      (begin (state-set "transcribe.error" "A recording is being transcribed: stop it first") #t)
+      #f))
+
+  ; Whether the microphone can be listened to here (transcribe.can_mic), and if not, why: it needs
+  ; a stream to capture into (stream-open and stream-capture-audio: the cvcGL hosts), the
+  ; listening form, and a provider that hears live audio (speech.caps.live, known from the first
+  ; tick on).
+  (defun tr-mic-why ()
+    (set why (if (not (has? "speech-listen"))
+                 "No microphone here: this host has no speech service"
+                 (if (not (and (has? "stream-open") (has? "stream-capture-audio")))
+                     "No microphone in this host: it captures no audio (ari has none; use arigl)"
+                     (if (= (state-get "speech.caps.live") "1")
+                         ""
+                         "No microphone here: no speech provider in this host hears live audio"))))
+    (state-set "transcribe.mic_why" why)
+    (state-set "transcribe.can_mic" (if (= why "") "1" "0")))
+
+  ; What the host has (the first tick): its capabilities, its transcription models and the user's
+  ; choices, each mirrored at speech.* by its form. The models' ids, auto first, are the Model
+  ; combo's options, and the user's choice, else auto, is the one picked.
+  (defun tr-refresh ()
+    (try
+      (begin
+        (speech.caps)
+        (speech.models "asr")
+        (speech.prefs)
+        (set pick (or (state-get "speech.prefs.asr_model") ""))
+        (state-set "transcribe.model" (if (= pick "") "auto" pick))
+        (tr-model-options)
+        (state-set "transcribe.no_provider"
+                   (if (= (or (state-get "speech.caps.providers") "") "")
+                       "No speech provider here (engines come with SP1; CVC_SPEECH_FAKE=1 adds the test one)"
+                       ""))
+        (tr-mic-why)
+        (tr-model-info))
+      (catch (Exception e) (tr-fail e))))
+
+  ; The Model combo's options: auto, the host's models (speech.models.asr), and the model picked
+  ; when the host lacks it (a choice saved on a host that had it), so that the combo shows the
+  ; model the line under it names, not auto
+  (defun tr-model-options ()
+    (set ids (list "auto"))
+    (for e (or (state-data-get "speech.models.asr") (list)) (append ids (get-attr e "id")))
+    (set m (or (state-get "transcribe.model") "auto"))
+    (if (> (length (collections.filter ids (lambda (i) (= i m)))) 0) nil (append ids m))
+    (state-set "transcribe.model_ids" (string.join ids "\n")))
+
+  ; A model's size for its line: N MB, "under 1 MB", or "" where the provider gives none (0)
+  (defun tr-model-size (b)
+    (if (or (is-null b) (<= b 0)) ""
+      (if (< b 1048576) "under 1 MB"
+        (string.join (list (str (math.round (/ b 1048576.0))) " MB") ""))))
+
+  ; The line under the Model combo, "id: where, tier, N MB, installed", from the host's list
+  ; (speech.models.asr), and the Language combo's options: auto, then the model's languages. Auto
+  ; is the first model here. A language the model doesn't list goes back to auto.
+  (defun tr-model-info ()
+    (set m (or (state-get "transcribe.model") "auto"))
+    (set found nil)
+    (for e (or (state-data-get "speech.models.asr") (list))
+      (if (and (is-null found) (or (= m "auto") (= (get-attr e "id") m))) (set found e) nil))
+    (set langs (list "auto"))
+    (if (is-null found)
+      (state-set "transcribe.model_info"
+                 (if (= m "auto") "auto: no transcription model here"
+                     (string.join (list m ": not one of this host's models") "")))
+      (begin
+        (for l (get-attr found "languages") (append langs l))
+        (set parts (list (get-attr found "where") (get-attr found "tier")))
+        (set size (tr-model-size (get-attr found "bytes")))
+        (if (= size "") nil (append parts size))
+        (append parts (if (get-attr found "installed") "installed" "not installed"))
+        (state-set "transcribe.model_info"
+                   (string.join (list (if (= m "auto") (string.join (list "auto (" (get-attr found "id") ")") "") m)
+                                      ": " (string.join parts ", "))
+                                ""))))
+    (state-set "transcribe.languages" (string.join langs "\n"))
+    (set lang (or (state-get "transcribe.language") "auto"))
+    (set known #f)
+    (for l langs (if (= l lang) (set known #t) nil))
+    (if known nil (state-set "transcribe.language" "auto")))
+
+  ; Model: the pick becomes the user's choice (speech.prefs asr_model, for every document; auto
+  ; clears it), and its line and languages are shown; a saved model the host lacks leaves the
+  ; options once another is picked
+  (defun tr-pick-model ()
+    (set m (or (state-get "transcribe.model") "auto"))
+    (try (speech.prefs-set (dict "asr_model" (if (= m "auto") "" m)))
+         (catch (Exception e) (tr-fail e)))
+    (tr-model-options)
+    (tr-model-info))
+
+  ; What a job asks for: the model, and the language unless it is auto (the model tells)
+  (defun tr-params ()
+    (set p (dict "model" (or (state-get "transcribe.model") "auto")))
+    (set lang (or (state-get "transcribe.language") "auto"))
+    (if (or (= lang "auto") (= lang "")) nil (set-attr p "language" lang))
+    p)
+
+  (defun tr-clear-rows ()
+    (state-delete "transcribe.rows")
+    (state-set "transcribe.rows" "0")
+    (state-set "transcribe.rows_want" "0"))
+
+  ; The recording's line: its name, type and size, and its length once it is transcribed
+  (defun tr-label ()
+    (set parts (list))
+    (set name (or (state-get "transcribe.source.name") ""))
+    (set kind (or (state-get "transcribe.source.type") ""))
+    (set size (or (state-get "transcribe.source.size") ""))
+    (set dur (or (state-get "transcribe.source.duration") ""))
+    (if (= name "") nil (append parts name))
+    (if (= kind "") nil (append parts kind))
+    (if (= size "") nil (append parts (tr-size (int size))))
+    (if (= dur "") nil (append parts (string.join (list (tr-time (float dur)) " long") "")))
+    (state-set "transcribe.source.label" (string.join parts ", ")))
+
+  ; Start (the microphone): a stream of its own (48 kHz mono f32, its ring 8 deep, which
+  ; speech-listen's subscription takes) with the input picked captured into it, or the 440 Hz
+  ; tone, listened to at transcribe.live. A stream the host gives (--stream, or
+  ; transcribe.source.stream) is listened to as it is, and left open. Not while the last listener
+  ; is still ending: its end would land at transcribe.live and turn the new one off.
+  (defun tr-mic-start ()
+    (if (= (state-get "transcribe.mic.open") "1") (return nil) nil)
+    (if (= (state-get "transcribe.live.busy") "1")
+      (begin (state-set "transcribe.error" "The microphone is still stopping: start it again in a moment")
+             (return nil))
+      nil)
+    (set given (or (state-get "args.stream") ""))
+    (if (= given "") (set given (or (state-get "transcribe.source.stream") "")) nil)
+    (if (and (= given "") (not (= (state-get "transcribe.can_mic") "1")))
+      (begin (state-set "transcribe.error" (state-get "transcribe.mic_why")) (return nil))
+      nil)
+    (if (tr-job-busy) (return nil) nil)
+    (state-set "transcribe.error" "")
+    (set tok given)
+    (set opened "")
+    (try
+      (begin
+        (if (= given "")
+          (begin
+            (set s (stream-open (dict "id" "speech_mic" "codec" "f32" "rate" 48000 "ch" 1
+                                      "frames_per_chunk" 1024 "subscriber_depth" 8
+                                      "expected_subscribers" 1)))
+            (if (get-attr s "ok") nil
+                (error (string.join (list "the microphone's stream did not open: " (str (get-attr s "error"))) "")))
+            (set tok (get-attr s "token"))
+            (set opened tok)
+            (set dev (or (state-get "transcribe.mic.device") "0"))
+            (set c (stream-capture-audio tok
+                     (if (= dev "tone")
+                         (dict "rate" 48000 "ch" 1 "frames" 1024 "tone" (dict "hz" 440))
+                         (dict "device" (int dev) "rate" 48000 "ch" 1 "frames" 1024))))
+            (if (get-attr c "ok") nil
+                (error (string.join (list "the microphone did not open: " (str (get-attr c "error"))) ""))))
+          nil)
+        (state-set "transcribe.text" "")
+        (state-data-set "transcribe.segments" (list))
+        (tr-clear-rows)
+        (state-set "transcribe.mic.seen" "")
+        (state-set "transcribe.mic.skip" "0")
+        (state-set "transcribe.mic.skip_segs" "0")
+        (state-set "transcribe.mic.note" "")
+        (speech-listen (dict "stream" tok) "transcribe.live" (tr-params))
+        (state-set "transcribe.mic.token" tok)
+        (state-set "transcribe.mic.own" (if (= opened "") "0" "1"))
+        (state-set "transcribe.mic.open" "1")
+        (state-set "transcribe.mic.started" (str (time-now)))
+        (if (= (state-get "transcribe.mic.muted") "1") (tr-mute) nil))
+      (catch (Exception e)
+        (tr-fail e)
+        (if (= opened "") nil (stream-close opened)))))
+
+  ; Mute: the stream carries quiet while it is ticked (the listener hears a pause, which ends what
+  ; it was hearing). Only a stream this window opened.
+  (defun tr-mute ()
+    (if (and (= (state-get "transcribe.mic.open") "1") (= (state-get "transcribe.mic.own") "1"))
+      (try
+        (begin
+          (set r (stream-set-muted (state-get "transcribe.mic.token") (= (state-get "transcribe.mic.muted") "1")))
+          (if (get-attr r "ok") nil
+              (state-set "transcribe.error" (string.join (list "Mute: " (str (get-attr r "error"))) ""))))
+        (catch (Exception e) (tr-fail e)))
+      nil))
+
+  ; Stop (the microphone): the listener asked to end (what it was hearing becomes final, and its
+  ; end comes in on_tick), and the stream it opened closed
+  (defun tr-mic-stop ()
+    (if (= (state-get "transcribe.mic.open") "1")
+      (begin
+        (try
+          (begin
+            (speech-stop "transcribe.live")
+            (if (= (state-get "transcribe.mic.own") "1") (stream-close (state-get "transcribe.mic.token")) nil))
+          (catch (Exception e) (tr-fail e)))
+        (state-set "transcribe.mic.open" "0")
+        (state-set "transcribe.mic.own" "0")
+        (state-set "transcribe.mic.token" "")
+        (state-set "transcribe.mic.note" ""))
+      nil))
+
+  ; A recording to text, as a job at transcribe.job: SRC is (dict "file" H), (dict "bytes" B
+  ; "type" T "name" N) or (dict "uri" U). The transcript and its rows start again, and the job's
+  ; end comes in on_tick. One job at a time: a second one's keys would cross the first's.
+  (defun tr-start (src)
+    (if (not (has? "speech.transcribe-start"))
+      (begin (state-set "transcribe.error" (state-get "transcribe.no_speech")) (return nil))
+      nil)
+    (if (tr-job-busy) (return nil) nil)
+    (if (= (state-get "transcribe.mic.open") "1")
+      (begin (tr-mic-stop) (state-set "transcribe.mic.taken" (or (state-get "transcribe.live.pid") "")))
+      nil)
+    (state-set "transcribe.error" "")
+    (state-set "transcribe.text" "")
+    (state-set "transcribe.source.duration" "")
+    (state-data-set "transcribe.segments" (list))
+    (tr-clear-rows)
+    (tr-label)
+    (try (speech.transcribe-start src (tr-params) "transcribe.job")
+         (catch (Exception e) (tr-fail e))))
+
+  ; Open...: a recording the user picks; the file picked before it is let go of
+  (defun tr-open ()
+    (if (tr-job-busy) (return nil) nil)
+    (try
+      (begin
+        (set picked (file-pick (dict "accept" (list ".wav" "audio/wav" "audio/*" "video/*")
+                                     "title" "Open a recording")))
+        (if (= (length picked) 0) (return nil) nil)
+        (set f (nth picked 0))
+        (set old (or (state-get "transcribe.source.handle") ""))
+        (if (= old "") nil (file-forget old))
+        (state-set "transcribe.source.handle" (get-attr f "handle"))
+        (state-set "transcribe.source.name" (get-attr f "name"))
+        (state-set "transcribe.source.type" (get-attr f "type"))
+        (state-set "transcribe.source.size" (str (get-attr f "size")))
+        (tr-start (dict "file" (get-attr f "handle"))))
+      (catch (Exception e) (tr-fail e))))
+
+  ; Fetch: the recording at the URL, through the host's network, at most 1 MiB: the body passes
+  ; through this action, whose memory budget is 4 MiB, and each step that hands it on copies it
+  ; (three copies at most, as the job's source is built). A larger one says so (Fetch: ...). The
+  ; reply is let go of once the source holds the body.
+  (defun tr-fetch ()
+    (if (tr-job-busy) (return nil) nil)
+    (set url (string.trim (or (state-get "transcribe.source.url") "")))
+    (if (= url "") (begin (state-set "transcribe.error" "Type a recording's URL first") (return nil)) nil)
+    (if (and (has? "net-allowed?") (not (net-allowed? url)))
+      (begin
+        (state-set "transcribe.error"
+                   (string.join (list "this host does not reach " url " (start it with --net-allow ORIGIN)") ""))
+        (return nil))
+      nil)
+    (state-set "transcribe.error" "")
+    (try
+      (begin
+        (set r (http-request "GET" url (dict "max_bytes" 1048576)))
+        (if (and (get-attr r "ok") (>= (get-attr r "status") 200) (< (get-attr r "status") 300))
+          (begin
+            (set segs (string.split url "/"))
+            (set name (nth (string.split (nth segs (- (length segs) 1)) "?") 0))
+            (if (= name "") (set name "recording") nil)
+            (set src (dict "bytes" (get-attr r "body") "type" (get-attr r "content_type") "name" name))
+            (set r nil)
+            (state-set "transcribe.source.name" name)
+            (state-set "transcribe.source.type" (get-attr src "type"))
+            (state-set "transcribe.source.size" (str (bytes.length (get-attr src "bytes"))))
+            (tr-start src))
+          (state-set "transcribe.error"
+                     (string.join (list "Fetch: "
+                                        (if (get-attr r "ok") (string.join (list "HTTP" (str (get-attr r "status"))) " ")
+                                            (str (get-attr r "error"))))
+                                  ""))))
+      (catch (Exception e) (tr-fail e))))
+
+  ; The request "transcribe-uri": the clip or file at transcribe.source.uri
+  (defun tr-start-uri ()
+    (set u (or (state-get "transcribe.source.uri") ""))
+    (if (tr-job-busy) (return nil) nil)
+    (if (= u "")
+      (state-set "transcribe.error" "No recording to transcribe: transcribe.source.uri is empty")
+      (begin
+        (state-set "transcribe.source.name" u)
+        (state-set "transcribe.source.type" "")
+        (state-set "transcribe.source.size" "")
+        (tr-start (dict "uri" u)))))
+
+  ; Stop (under the transcript): the recording's job cancelled, and the microphone stopped
+  (defun tr-cancel ()
+    (set pid (or (state-get "transcribe.job.pid") ""))
+    (if (and (= (state-get "transcribe.job.busy") "1") (not (= pid "")))
+      (try (job.cancel (int pid)) (catch (Exception e) (tr-fail e)))
+      nil)
+    (if (= (state-get "transcribe.mic.open") "1") (tr-mic-stop) nil))
+
+  ; Clear: the transcript, its rows and the error; while the microphone listens, the transcript
+  ; goes on from what it hears next
+  (defun tr-clear ()
+    (state-set "transcribe.mic.skip" (str (tr-int "transcribe.live.finals")))
+    (state-set "transcribe.mic.skip_segs" (str (length (or (state-data-get "transcribe.live.segments") (list)))))
+    (state-set "transcribe.text" "")
+    (state-set "transcribe.error" "")
+    (state-set "transcribe.selected" "")
+    (state-data-set "transcribe.segments" (list))
+    (tr-clear-rows))
+
+  (defun tr-copy ()
+    (try (clipboard-set (or (state-get "transcribe.text") "")) (catch (Exception e) (tr-fail e))))
+
+  ; transcribe.request, which on_tick reads and empties: what the buttons do, for a program (the
+  ; tests, or a document this one is mounted in)
+  (defun tr-request (req)
+    (if (= req "mic-start") (tr-mic-start)
+      (if (= req "mic-stop") (tr-mic-stop)
+        (if (= req "transcribe-uri") (tr-start-uri)
+          (if (= req "cancel") (tr-cancel)
+            (if (= req "clear") (tr-clear)
+              (state-set "transcribe.error" (string.join (list "no such request: " req) ""))))))))
+
+  ; on_tick's part for a recording: its job's end, taken in once (job.taken). Done, the transcript,
+  ; its segments (their rows follow, 16 a tick) and the recording's length; failed, why. job.taken
+  ; is written last, so a program that sees it also sees the rest.
+  (defun tr-tick-job ()
+    (set pid (or (state-get "transcribe.job.pid") ""))
+    (if (or (= pid "") (= pid (or (state-get "transcribe.job.taken") ""))
+            (not (= (state-get "transcribe.job.busy") "0")))
+      (return nil) nil)
+    (set st (or (state-get "transcribe.job.status") ""))
+    (if (= st "done")
+      (begin
+        (set r (state-data-get "transcribe.job.result"))
+        (if (is-null r)
+          (state-set "transcribe.error" "the job ended with no result")
+          (begin
+            (set segs (get-attr r "segments"))
+            (state-set "transcribe.text" (get-attr r "text"))
+            (state-data-set "transcribe.segments" segs)
+            (state-set "transcribe.rows_want" (str (length segs)))
+            (state-set "transcribe.source.duration" (str (get-attr r "duration")))
+            (tr-label))))
+      (if (string.starts-with st "failed: ") (state-set "transcribe.error" st) nil))
+    (state-set "transcribe.job.taken" pid))
+
+  ; What the microphone has heard, as the transcript: its final lines and its segments since the
+  ; last Clear (mic.skip, mic.skip_segs)
+  (defun tr-live-sync ()
+    (set fin (or (state-get "transcribe.live.final") ""))
+    (set lines (if (= fin "") (list) (string.split fin "\n")))
+    (state-set "transcribe.text" (string.join (slice lines (tr-int "transcribe.mic.skip")) "\n"))
+    (set segs (slice (or (state-data-get "transcribe.live.segments") (list)) (tr-int "transcribe.mic.skip_segs")))
+    (state-data-set "transcribe.segments" segs)
+    (state-set "transcribe.rows_want" (str (length segs)))
+    (state-set "transcribe.mic.seen" (or (state-get "transcribe.live.finals") "0")))
+
+  ; on_tick's part for the microphone: the transcript follows it each time a line is final, a note
+  ; says when no sound arrives (a device that gives nothing, a page's permission refused), and the
+  ; listener's end is taken in once (mic.taken, written last). One that ended by itself (its stream
+  ; closed, it failed, or a program cancelled it) turns the microphone off.
+  (defun tr-tick-live ()
+    (set lpid (or (state-get "transcribe.live.pid") ""))
+    (set listening (= (state-get "transcribe.mic.open") "1"))
+    (if (and (not listening) (= lpid (or (state-get "transcribe.mic.taken") ""))) (return nil) nil)
+    (if (= (or (state-get "transcribe.live.finals") "0") (state-get "transcribe.mic.seen")) nil (tr-live-sync))
+    (if listening
+      (begin
+        (set note (if (and (= (or (state-get "transcribe.live.heard") "0") "0")
+                           (> (- (time-now) (tr-num "transcribe.mic.started")) 3.0))
+                      "No sound has come in: check the input, and that this app may use the microphone"
+                      ""))
+        (if (= note (state-get "transcribe.mic.note")) nil (state-set "transcribe.mic.note" note)))
+      nil)
+    (if (and (= (state-get "transcribe.live.busy") "0") (not (= lpid "")))
+      (begin
+        (tr-live-sync)
+        (set st (or (state-get "transcribe.live.status") ""))
+        (if (string.starts-with st "failed: ") (state-set "transcribe.error" st) nil)
+        (if listening (tr-mic-stop) nil)
+        (state-set "transcribe.mic.taken" lpid))
+      nil))
+
+  ; The table's rows from transcribe.segments, 16 a tick at most (each time is formatted in the
+  ; DSL): transcribe.rows.<i>.0, .1 and .2 (start, end, text), then the count at transcribe.rows
+  (defun tr-rows ()
+    (set have (tr-int "transcribe.rows"))
+    (set want (tr-int "transcribe.rows_want"))
+    (if (>= have want) (return nil) nil)
+    (set segs (or (state-data-get "transcribe.segments") (list)))
+    (set upto (math.min want (+ have 16) (length segs)))
+    (set i have)
+    (while (< i upto)
+      (set s (nth segs i))
+      (set k (string.join (list "transcribe.rows." (str i) ".") ""))
+      (state-set (string.join (list k "0") "") (tr-time (get-attr s "start")))
+      (state-set (string.join (list k "1") "") (tr-time (get-attr s "end")))
+      (state-set (string.join (list k "2") "") (get-attr s "text"))
+      (set i (+ i 1)))
+    (state-set "transcribe.rows" (str i)))
+
+init: |
+  (begin
+    (state-set "transcribe.has_speech" (if (has? "speech.caps") "1" "0"))
+    (state-set "transcribe.no_speech"
+               (if (has? "speech.caps") ""
+                   "This host has no speech service: it needs a libcvc with SP0 (ari, arigl, arigl-web, ariglx). arigl --terminal has none."))
+    (tr-mic-why))
+
+# Each tick: the first asks the host what it has (the forms run only on the action lane, so not
+# in init:), then a request, a recording's end, the microphone, and the table's next rows.
+on_tick: |
+  (begin
+    (if (= (or (state-get "transcribe.ready") "") "")
+      (begin
+        (if (has? "speech.caps") (tr-refresh) nil)
+        (state-set "transcribe.ready" "1"))
+      nil)
+    (set req (or (state-get "transcribe.request") ""))
+    (if (= req "") nil
+      (begin
+        (state-set "transcribe.request" "")
+        (tr-request req)))
+    (tr-tick-job)
+    (tr-tick-live)
+    (tr-rows))
+
+# The document's tests (libcvc's docs/ARIADNE.md 13), programs that call what the buttons call:
+# arigl test plays no clicks. Those that need the speech forms end at once on a host without them,
+# and those that need SP0's fake provider (CVC_SPEECH_FAKE=1 in the host's environment) on a host
+# without it, so a host that lacks them passes them as skips. The fake hears each sound as
+# "sound N"; tests/fixtures/two_sounds.wav (tools/make_speech_fixture.py) is two: 0.5 s of tone
+# from 0 s and 0.3 s from 1 s, 1.6 s in all.
+#
+# Each is a plain program (4.0.21 takes no `run:` and `max_steps:` map), so each stays under an
+# action's 5000 steps: a check of a wait costs some 25, so the waits sleep 0.1 s a check and give
+# up after a few seconds. None starts with a `;` line: libcvc 4.0.21's coverage report misplaces
+# such a program.
+#
+# A test that returns at a guard passes, so a run without the fake (or with it) passes too. Those
+# that show a mode was the one asked for print it as their last form, "speech-fake-ran: ...",
+# "speech-noprovider-ran: ..." or, on a host without the speech service, "speech-none-ran: ...",
+# and tests/speech.sh looks for the lines in the run's report. Each
+# wait for the first tick asserts that it came: the guards after it read what that tick wrote.
+tests:
+  asks_the_host: |
+    (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" v) " ")))
+    (set n 0)
+    (while (and (< n 50) (not (= (state-get "transcribe.ready") "1"))) (sleep 0.1) (set n (+ n 1)))
+    (is "transcribe.ready" "1")
+    (is "transcribe.has_speech" (if (has? "speech.caps") "1" "0"))
+    (if (has? "speech.caps")
+      (begin
+        (is "transcribe.no_speech" "")
+        (if (= (or (state-get "speech.caps.providers") "") "")
+          (assert (string.starts-with (state-get "transcribe.no_provider") "No speech provider here") (state-get "transcribe.no_provider"))
+          (is "transcribe.no_provider" ""))
+        (assert (string.starts-with (state-get "transcribe.model_ids") "auto") (state-get "transcribe.model_ids"))
+        (assert (not (= (state-get "transcribe.model_info") "")) "the model's line"))
+      (begin
+        (assert (string.contains (state-get "transcribe.no_speech") "no speech service") (state-get "transcribe.no_speech"))
+        (print "speech-none-ran: transcribe asks_the_host")))
+
+  times_and_sizes: |
+    (defun is (s want) (assert (= (tr-time s) want) (string.join (list (str s) "reads" (tr-time s) "not" want) " ")))
+    (is 0 "0:00.0")
+    (is 0.04 "0:00.0")
+    (is 1.25 "0:01.2")
+    (is 75.25 "1:15.2")
+    (is 3600.0 "60:00.0")
+    (assert (= (tr-size 980) "980 bytes") (tr-size 980))
+    (assert (= (tr-size 51244) "50 KB") (tr-size 51244))
+    (assert (= (tr-size 3355443) "3.2 MB") (tr-size 3355443))
+    (assert (= (tr-model-size 0) "") (tr-model-size 0))
+    (assert (= (tr-model-size 300000) "under 1 MB") (tr-model-size 300000))
+    (assert (= (tr-model-size 157286400) "150 MB") (tr-model-size 157286400))
+
+  hears_a_recording: |
+    (if (not (has? "speech.caps")) (return nil))
+    (set n 0)
+    (while (and (< n 50) (not (= (state-get "transcribe.ready") "1"))) (sleep 0.1) (set n (+ n 1)))
+    (assert (= (state-get "transcribe.ready") "1") "transcribe.ready: the first tick never came")
+    (if (not (string.contains (or (state-get "speech.caps.providers") "") "fake")) (return nil))
+    (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" v) " ")))
+    (if (= (data-status "fixture") "ready") nil (data-load "fixture" "../tests/fixtures/two_sounds.wav" "bytes"))
+    (set n 0)
+    (while (and (< n 50) (not (= (data-status "fixture") "ready")) (not (= (data-status "fixture") "error")))
+      (sleep 0.1) (set n (+ n 1)))
+    (assert (= (data-status "fixture") "ready")
+            (string.join (list "tests/fixtures/two_sounds.wav:" (data-status "fixture") (str (state-get "data.fixture.error"))) " "))
+    (set b (data-file "fixture" (nth (data-files "fixture") 0)))
+    (assert (is-bytes b) "the fixture's bytes")
+    (state-set "transcribe.model" "auto")
+    (state-set "transcribe.language" "auto")
+    (tr-start (dict "bytes" b "type" "audio/wav" "name" "two_sounds.wav"))
+    (set n 0)
+    (while (and (< n 100) (not (= (state-get "transcribe.job.taken") (state-get "transcribe.job.pid"))))
+      (sleep 0.1) (set n (+ n 1)))
+    (is "transcribe.job.status" "done")
+    (is "transcribe.error" "")
+    (is "transcribe.text" "sound 1 sound 2")
+    (set n 0)
+    (while (and (< n 30) (not (= (state-get "transcribe.rows") (state-get "transcribe.rows_want"))))
+      (sleep 0.1) (set n (+ n 1)))
+    (is "transcribe.rows" "2")
+    (set segs (state-data-get "transcribe.segments"))
+    (assert (< (math.abs (get-attr (nth segs 0) "start")) 0.03) (str (nth segs 0)))
+    (assert (< (math.abs (- (get-attr (nth segs 1) "start") 1.0)) 0.03) (str (nth segs 1)))
+    (is "transcribe.rows.0.0" "0:00.0")
+    (is "transcribe.rows.0.2" "sound 1")
+    (is "transcribe.rows.1.2" "sound 2")
+    (assert (< (math.abs (- (tr-num "transcribe.source.duration") 1.6)) 0.01) (state-get "transcribe.source.duration"))
+    (is "speech.provider" "fake")
+    (is "speech.where" "this device")
+    (is "speech.model" "fake-asr")
+    (print "speech-fake-ran: transcribe hears_a_recording")
+
+  a_missing_model_says_how_to_install: |
+    (if (not (has? "speech.caps")) (return nil))
+    (set n 0)
+    (while (and (< n 50) (not (= (state-get "transcribe.ready") "1"))) (sleep 0.1) (set n (+ n 1)))
+    (assert (= (state-get "transcribe.ready") "1") "transcribe.ready: the first tick never came")
+    (if (not (string.contains (or (state-get "speech.caps.providers") "") "fake")) (return nil))
+    (state-set "transcribe.model" "no-such-asr")
+    (tr-start (dict "bytes" (string.encode "RIFF") "type" "audio/wav" "name" "x.wav"))
+    (set e (state-get "transcribe.error"))
+    (state-set "transcribe.model" "auto")
+    (state-set "transcribe.error" "")
+    (assert (string.contains e "no provider here has no-such-asr") e)
+    (assert (string.contains e "cvcpkg install whisper-cpp-model-") e)
+
+  # A saved choice the host lacks (picked where it had it) is still the combo's pick, beside the
+  # host's models, and leaves the options once another is picked. Only the keys are changed, and
+  # put back; the user's prefs are not written.
+  a_saved_model_the_host_lacks: |
+    (if (not (has? "speech.caps")) (return nil))
+    (set n 0)
+    (while (and (< n 50) (not (= (state-get "transcribe.ready") "1"))) (sleep 0.1) (set n (+ n 1)))
+    (assert (= (state-get "transcribe.ready") "1") "transcribe.ready: the first tick never came")
+    (defun options () (string.split (state-get "transcribe.model_ids") "\n"))
+    (defun has-option (x) (> (length (collections.filter (options) (lambda (i) (= i x)))) 0))
+    (set was (state-get "transcribe.model"))
+    (state-set "transcribe.model" "no-such-asr")
+    (tr-model-options)
+    (set opts (state-get "transcribe.model_ids"))
+    (set listed (has-option "no-such-asr"))
+    (state-set "transcribe.model" was)
+    (tr-model-options)
+    (assert listed opts)
+    (assert (= (nth (string.split opts "\n") 0) "auto") opts)
+    (assert (not (has-option "no-such-asr")) (state-get "transcribe.model_ids"))
+
+  a_file_that_is_not_wav: |
+    (if (not (has? "speech.caps")) (return nil))
+    (set n 0)
+    (while (and (< n 50) (not (= (state-get "transcribe.ready") "1"))) (sleep 0.1) (set n (+ n 1)))
+    (assert (= (state-get "transcribe.ready") "1") "transcribe.ready: the first tick never came")
+    (if (not (string.contains (or (state-get "speech.caps.providers") "") "fake")) (return nil))
+    (tr-start (dict "bytes" (string.encode "not a wav") "type" "text/plain" "name" "x.txt"))
+    (set n 0)
+    (while (and (< n 100) (not (= (state-get "transcribe.job.taken") (state-get "transcribe.job.pid"))))
+      (sleep 0.1) (set n (+ n 1)))
+    (assert (string.starts-with (state-get "transcribe.job.status") "failed: ") (state-get "transcribe.job.status"))
+    (assert (string.contains (state-get "transcribe.error") "is not a WAV file") (state-get "transcribe.error"))
+    (state-set "transcribe.error" "")
+
+  # The microphone, on a host that captures audio (arigl test): the stream's test tone is one long
+  # sound, heard as "sound 1..." until a pause ends it (Mute sends quiet), and Stop makes what it
+  # was hearing final.
+  hears_the_microphone: |
+    (if (not (has? "speech.caps")) (return nil))
+    (if (not (has? "stream-capture-audio")) (return nil))
+    (set n 0)
+    (while (and (< n 50) (not (= (state-get "transcribe.ready") "1"))) (sleep 0.1) (set n (+ n 1)))
+    (assert (= (state-get "transcribe.ready") "1") "transcribe.ready: the first tick never came")
+    (if (not (string.contains (or (state-get "speech.caps.providers") "") "fake")) (return nil))
+    (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" v) " ")))
+    (defun wait-for (k v tries)
+      (set n 0)
+      (while (and (< n tries) (not (= (state-get k) v))) (sleep 0.1) (set n (+ n 1)))
+      (is k v))
+    (is "transcribe.can_mic" "1")
+    (state-set "transcribe.mic.device" "tone")
+    (state-set "transcribe.mic.muted" "0")
+    (tr-mic-start)
+    (is "transcribe.error" "")
+    (is "transcribe.mic.open" "1")
+    (wait-for "transcribe.live.partial" "sound 1..." 30)
+    (state-set "transcribe.mic.muted" "1")
+    (tr-mute)
+    (sleep 0.5)
+    (wait-for "transcribe.live.final" "sound 1" 20)
+    (state-set "transcribe.mic.muted" "0")
+    (tr-mute)
+    (wait-for "transcribe.live.partial" "sound 2..." 30)
+    (tr-mic-stop)
+    (is "transcribe.mic.open" "0")
+    (wait-for "transcribe.mic.taken" (state-get "transcribe.live.pid") 30)
+    (assert (string.starts-with (or (state-get "transcribe.live.status") "") "stopped") (state-get "transcribe.live.status"))
+    (is "transcribe.live.finals" "2")
+    (is "transcribe.text" "sound 1\nsound 2")
+    (wait-for "transcribe.rows" "2" 20)
+    (is "transcribe.rows.1.2" "sound 2")
+    (state-set "transcribe.mic.device" "0")
+    (print "speech-fake-ran: transcribe hears_the_microphone")
+
+  # A listener a program cancels (job.cancel, as tr-cancel does a recording's job) ends as
+  # "cancelled", and the microphone goes off with it. The tone never ends by itself, so the cancel
+  # lands while it listens. A recording's job can't be cancelled so in a test: the fake hears a
+  # short one in the job's first slice, before the next step of the test.
+  a_cancelled_listener_turns_the_mic_off: |
+    (if (not (has? "speech.caps")) (return nil))
+    (if (not (has? "stream-capture-audio")) (return nil))
+    (set n 0)
+    (while (and (< n 50) (not (= (state-get "transcribe.ready") "1"))) (sleep 0.1) (set n (+ n 1)))
+    (assert (= (state-get "transcribe.ready") "1") "transcribe.ready: the first tick never came")
+    (if (not (string.contains (or (state-get "speech.caps.providers") "") "fake")) (return nil))
+    (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" v) " ")))
+    (defun wait-for (k v tries)
+      (set n 0)
+      (while (and (< n tries) (not (= (state-get k) v))) (sleep 0.1) (set n (+ n 1)))
+      (is k v))
+    (is "transcribe.can_mic" "1")
+    (wait-for "transcribe.live.busy" "0" 30)
+    (state-set "transcribe.mic.device" "tone")
+    (state-set "transcribe.mic.muted" "0")
+    (tr-mic-start)
+    (state-set "transcribe.mic.device" "0")
+    (is "transcribe.error" "")
+    (is "transcribe.mic.open" "1")
+    (wait-for "transcribe.live.partial" "sound 1..." 30)
+    (set pid (state-get "transcribe.live.pid"))
+    (assert (job.cancel (int pid)) "job.cancel found the listener")
+    (wait-for "transcribe.mic.taken" pid 30)
+    (is "transcribe.live.status" "cancelled")
+    (is "transcribe.mic.open" "0")
+    (is "transcribe.mic.token" "")
+
+  # A host that captures no audio (ari): the microphone is not offered, and a line says why.
+  no_mic_here: |
+    (if (has? "stream-capture-audio") (return nil))
+    (set n 0)
+    (while (and (< n 50) (not (= (state-get "transcribe.ready") "1"))) (sleep 0.1) (set n (+ n 1)))
+    (assert (= (state-get "transcribe.ready") "1") "transcribe.ready: the first tick never came")
+    (assert (= (state-get "transcribe.can_mic") "0") (state-get "transcribe.can_mic"))
+    (assert (not (= (state-get "transcribe.mic_why") "")) "the line that says why")
+
+  # A host with the speech forms and no provider (no CVC_SPEECH_FAKE=1): the model's line says
+  # there is no model, the microphone is not offered, and Start and a recording are refused with
+  # why, no job started.
+  no_provider_says_so: |
+    (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" v) " ")))
+    (if (not (has? "speech.caps")) (return nil))
+    (set n 0)
+    (while (and (< n 50) (not (= (state-get "transcribe.ready") "1"))) (sleep 0.1) (set n (+ n 1)))
+    (assert (= (state-get "transcribe.ready") "1") "transcribe.ready: the first tick never came")
+    (if (not (= (or (state-get "speech.caps.providers") "") "")) (return nil))
+    (is "transcribe.model_info" "auto: no transcription model here")
+    (is "transcribe.can_mic" "0")
+    (assert (string.starts-with (state-get "transcribe.mic_why") "No microphone") (state-get "transcribe.mic_why"))
+    (tr-mic-start)
+    (set e (state-get "transcribe.error"))
+    (state-set "transcribe.error" "")
+    (assert (= e (state-get "transcribe.mic_why")) e)
+    (is "transcribe.mic.open" "0")
+    (tr-start (dict "bytes" (string.encode "RIFF") "type" "audio/wav" "name" "x.wav"))
+    (set e (state-get "transcribe.error"))
+    (state-set "transcribe.error" "")
+    (assert (string.contains e "no speech provider in this host") e)
+    (is "transcribe.job.busy" "0")
+    (print "speech-noprovider-ran: transcribe no_provider_says_so")
+
+windows:
+  - window: Transcribe
+    id: speech_transcribe
+    pos: [40, 60]
+    size: [560, 640]
+    children:
+      - text: ""
+        runs: (list (or (state-get "transcribe.no_speech") ""))
+        color: "#e05050"
+        visible_when: (= (state-get "transcribe.has_speech") "0")
+      - text: ""
+        runs: (list (or (state-get "transcribe.no_provider") ""))
+        color: "#e05050"
+        visible_when: (and (= (state-get "transcribe.has_speech") "1") (not (= (or (state-get "transcribe.no_provider") "") "")))
+      # where the speech comes from
+      - radio_row: Source
+        bind: transcribe.source.kind
+        options: (if (= (state-get "transcribe.can_mic") "1") (list "Microphone" "Recording") (list "Recording"))
+        enabled_when: (and (= (state-get "transcribe.has_speech") "1") (not (= (state-get "transcribe.mic.open") "1")))
+      - text: ""
+        runs: (list (or (state-get "transcribe.mic_why") ""))
+        visible_when: (and (= (state-get "transcribe.can_mic") "0") (= (state-get "transcribe.has_speech") "1"))
+      - group: Microphone
+        id: transcribe_mic
+        visible_when: (= (state-get "transcribe.source.kind") "Microphone")
+        enabled_when: (= (state-get "transcribe.has_speech") "1")
+        children:
+          - combo: Input
+            bind: transcribe.mic.device
+            options: [First input, Second input, Third input, Fourth input, "Test tone (440 Hz)"]
+            values: ["0", "1", "2", "3", tone]
+            default: "0"
+            enabled_when: (not (= (state-get "transcribe.mic.open") "1"))
+            tooltip: "the host's capture devices in the order it lists them (the first is not always the system's default), or a test tone"
+          - group: Microphone controls
+            layout: {kind: horizontal}
+            children:
+              - button: Start
+                on: (tr-mic-start)
+                enabled_when: (and (not (= (state-get "transcribe.mic.open") "1")) (not (= (state-get "transcribe.live.busy") "1")))
+              - button: Stop
+                on: (tr-mic-stop)
+                enabled_when: (= (state-get "transcribe.mic.open") "1")
+              - checkbox: Mute
+                bind: transcribe.mic.muted
+                on: (tr-mute)
+          # the listener's status; a failure is the error line's (below)
+          - text: ""
+            runs: (list (or (state-get "transcribe.live.status") ""))
+            visible_when: >-
+              (not (string.starts-with (or (state-get "transcribe.live.status") "") "failed: "))
+          - text: ""
+            runs: (list (or (state-get "transcribe.mic.note") ""))
+            color: "#e0a030"
+            visible_when: (not (= (or (state-get "transcribe.mic.note") "") ""))
+      - group: Recording
+        id: transcribe_recording
+        visible_when: (= (state-get "transcribe.source.kind") "Recording")
+        enabled_when: (= (state-get "transcribe.has_speech") "1")
+        children:
+          - button: Open...
+            on: (tr-open)
+            visible_when: (has? "file-pick")
+            enabled_when: (not (= (state-get "transcribe.job.busy") "1"))
+          - input_text: URL
+            bind: transcribe.source.url
+            visible_when: (has? "http-request")
+          - button: Fetch
+            on: (tr-fetch)
+            visible_when: (has? "http-request")
+            enabled_when: (not (= (state-get "transcribe.job.busy") "1"))
+          - text: ""
+            runs: (list (or (state-get "transcribe.source.label") ""))
+      - separator
+      # the model, as the user chose it (else auto), and the language
+      - group: Model
+        id: transcribe_model
+        enabled_when: (= (state-get "transcribe.has_speech") "1")
+        children:
+          - combo: Model
+            bind: transcribe.model
+            options: (string.split (or (state-get "transcribe.model_ids") "auto") "\n")
+            on: (tr-pick-model)
+          - text: ""
+            runs: (list (or (state-get "transcribe.model_info") ""))
+          - combo: Language
+            bind: transcribe.language
+            options: (string.split (or (state-get "transcribe.languages") "auto") "\n")
+            tooltip: "auto: the model tells"
+      # the choice the last job made: its model, by which provider, where, and why. The long lines
+      # here are runs:, which wrap; a bind: value is cut at the window's edge, and in a terminal it
+      # widens the window's lines past the edge.
+      - text: ""
+        runs: >-
+          (list (string.join (list "Chosen: "
+          (let ((p (or (state-get "speech.provider") "")) (w (or (state-get "speech.why") "")))
+          (if (= p "") (if (= w "") "none yet: the first job chooses" w)
+          (string.join (list (or (state-get "speech.model") "") " by " p ", " (or (state-get "speech.where") "")
+          ": " (let ((parts (string.split w "): "))) (if (> (length parts) 1) (string.join (cdr parts) "): ") w)))
+          "")))) ""))
+      - separator
+      - group: Transcript
+        id: transcribe_transcript
+        children:
+          # 112 px, 7 rows in a terminal: an 80x32 one then still shows the segments and Copy
+          - text_view: Transcript
+            height: 112
+            bind: >-
+              (let ((tx (or (state-get "transcribe.text") "")) (pa (or (state-get "transcribe.live.partial") "")))
+              (if (= pa "") tx (if (= tx "") pa (string.join (list tx pa) "\n"))))
+          - progress: Transcribing
+            bind: transcribe.job.progress
+            hi: 100
+            overlay: transcribe.job.phase
+            visible_when: (= (state-get "transcribe.job.busy") "1")
+          - button: Stop
+            on: (tr-cancel)
+            visible_when: (= (state-get "transcribe.job.busy") "1")
+            enabled_when: (and (= (state-get "transcribe.job.busy") "1") (= (state-get "transcribe.job.stoppable") "1"))
+          # the job's status; a failure is the error line's (below)
+          - text: ""
+            runs: (list (or (state-get "transcribe.job.status") ""))
+            visible_when: >-
+              (not (string.starts-with (or (state-get "transcribe.job.status") "") "failed: "))
+          - table: Segments
+            id: speech_segments
+            columns: [{label: Start, width: 70}, {label: End, width: 70}, {label: Text, width: "100%"}]
+            rows: transcribe.rows
+            cells:
+              - text: ""
+                bind: transcribe.rows.{i}.0
+              - text: ""
+                bind: transcribe.rows.{i}.1
+              - text: ""
+                bind: transcribe.rows.{i}.2
+            select: single
+            selection: transcribe.selected
+      - text: ""
+        runs: (list (or (state-get "transcribe.error") ""))
+        color: "#e05050"
+        visible_when: (not (= (or (state-get "transcribe.error") "") ""))
+      - group: Transcript actions
+        layout: {kind: horizontal}
+        children:
+          - button: Copy
+            on: (tr-copy)
+            visible_when: (has? "clipboard-set")
+          - button: Clear
+            on: (tr-clear)

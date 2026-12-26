@@ -12,6 +12,13 @@
 # Test documents and fixtures are test code (tests/host_cvc.ari).
 exclude tests/**
 
+# The speech components and their app (tests/speech.sh): reported, not gated, until the hosts CI
+# installs carry libcvc's speech service (SP0). Until then tests/speech.sh skips, nothing runs
+# them, and they would count as uncovered; then they move to the gated areas below.
+report  speech      components/speech_transcribe.ari
+report  speech      components/speech_speak.ari
+report  speech      apps/speech/main.ari
+
 # The components other documents mount (cvc://components/ariadne-components/...).
 gate    components  components/**/*.ari
 

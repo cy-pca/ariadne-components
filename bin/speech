@@ -1,0 +1,143 @@
+#!/bin/sh
+# speech: run the Speech app (apps/speech/main.ari), Transcribe and Speak, in a stock Ariadne host.
+#
+#   speech [--terminal] [--backend ftxui|tvision] [--dry-run] [host flags...]
+#
+# On a desktop it runs `arigl run`, each component in its own window; in a terminal, `ari run`.
+# Never `arigl run --terminal`, as bin/earth does: that host has no speech service. ari has, but
+# no microphone, so in a terminal Transcribe takes recordings only. The terminal is picked by
+# --terminal or --backend, or when there is no display: no DISPLAY or WAYLAND_DISPLAY on Linux and
+# the BSDs, or an SSH session without X forwarding.
+#
+# Other options go to the host before the document. The host gets no network unless one asks for
+# it: --net-allow ORIGIN lets Transcribe's Fetch reach ORIGIN (Fetch is hidden without it).
+# --no-saved-settings keeps the models and the voice picked out of the user's settings. With
+# CVC_SPEECH_FAKE=1 in the environment the host has libcvc's fake provider, for trying the app
+# without an engine (docs/speech.md).
+#
+# The documents are in <prefix>/share/ariadne-components, where <prefix> is this script's
+# directory's parent, so the same script works from an install and from a checkout (whose
+# documents are at its root). ari and arigl are taken from <prefix>/bin, else from PATH;
+# SPEECH_ARI and SPEECH_ARIGL name others (a libcvc build).
+set -eu
+
+me=speech
+
+usage() {
+  cat <<EOF
+usage: $me [--terminal] [--backend ftxui|tvision] [--dry-run] [host flags...]
+
+  --terminal       run in the terminal (ari) even where there is a display
+  --backend NAME   the terminal backend: ftxui (default) or tvision; implies --terminal
+  --dry-run        print the host command instead of running it
+  -h, --help       this help
+
+Other options go to the host (arigl or ari) before the document: --net-allow
+ORIGIN lets Fetch reach ORIGIN (no network otherwise), --no-saved-settings
+keeps the picks out of the user's settings. CVC_SPEECH_FAKE=1 in the
+environment gives the host libcvc's fake provider (docs/speech.md).
+EOF
+}
+
+die() {
+  printf '%s: %s\n' "$me" "$*" >&2
+  exit 2
+}
+
+# This script's real directory, through any symlinks (a cvcpkg shim, ~/bin/speech).
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case $link in
+    /*) self=$link ;;
+    *) self=$(dirname "$self")/$link ;;
+  esac
+done
+bindir=$(cd "$(dirname "$self")" && pwd -P)
+prefix=$(dirname "$bindir")
+share=$prefix/share/ariadne-components
+[ -f "$share/apps/speech/main.ari" ] || share=$prefix # a checkout: the documents at its root
+[ -f "$share/apps/speech/main.ari" ] || die "the Speech app's documents are not in $prefix/share/ariadne-components"
+
+terminal=
+backend=
+dry_run=
+host_args=
+
+# Append a word to a list kept as a quoted string, for `eval set --` later.
+quote() {
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+host_args_add() { host_args="$host_args $(quote "$1")"; }
+
+while [ $# -gt 0 ]; do
+  case $1 in
+    --terminal) terminal=1; shift ;;
+    --backend) [ $# -ge 2 ] || die "--backend needs ftxui or tvision"; backend=$2; shift 2 ;;
+    --backend=*) backend=${1#*=}; shift ;;
+    --dry-run) dry_run=1; shift ;;
+    -h | --help) usage; exit 0 ;;
+    *) host_args_add "$1"; shift ;;
+  esac
+done
+
+case $backend in
+  '') ;;
+  ftxui | tvision) terminal=1 ;;
+  *) die "--backend is ftxui or tvision, not '$backend'" ;;
+esac
+
+# A display to open a window on? Without one, the terminal.
+if [ -z "$terminal" ]; then
+  if [ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" ] && [ -z "${DISPLAY:-}" ]; then
+    terminal=1 # an SSH session without X forwarding
+  else
+    case $(uname -s 2>/dev/null || echo unknown) in
+      Darwin | CYGWIN* | MINGW* | MSYS*) ;;
+      *) [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || terminal=1 ;;
+    esac
+  fi
+fi
+
+# A host: $SPEECH_ARI / $SPEECH_ARIGL, else <prefix>/bin, else PATH.
+find_host() { # name override
+  if [ -n "$2" ]; then
+    [ -x "$2" ] || die "$1 is not at $2"
+    printf '%s\n' "$2"
+  elif [ -x "$prefix/bin/$1" ]; then
+    printf '%s\n' "$prefix/bin/$1"
+  else
+    command -v "$1" 2>/dev/null || true
+  fi
+}
+ari=$(find_host ari "${SPEECH_ARI:-}")
+arigl=$(find_host arigl "${SPEECH_ARIGL:-}")
+[ -n "$ari$arigl" ] ||
+  die "neither ari nor arigl is installed: looked in $prefix/bin and on PATH (cvcpkg install arigl ari)"
+
+# arigl's window has the speech service, the microphone and the speakers. In a terminal only ari
+# has the service (arigl --terminal registers none), so the terminal is ari's.
+if [ -n "$terminal" ]; then
+  [ -n "$ari" ] ||
+    die "ari is not installed (looked in $prefix/bin and on PATH; cvcpkg install ari), and arigl --terminal has no speech service"
+  host=$ari
+else
+  host=$arigl
+  if [ -z "$host" ]; then
+    printf '%s: arigl is not installed; running in the terminal with ari (no microphone)\n' "$me" >&2
+    host=$ari
+  fi
+fi
+
+set -- run
+[ "$backend" = tvision ] && set -- "$@" --backend tvision
+eval "set -- \"\$@\" $host_args"
+set -- "$@" "$share/apps/speech/main.ari"
+
+if [ -n "$dry_run" ]; then
+  printf '%s' "$host"
+  for a in "$@"; do printf ' %s' "$(quote "$a")"; done
+  printf '\n'
+  exit 0
+fi
+exec "$host" "$@"

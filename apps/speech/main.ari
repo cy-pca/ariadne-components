@@ -1,0 +1,203 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/transfix/libcvc/master/src/cvc/ariadne/schema/ari.v1.schema.json
+#
+# apps/speech/main.ari: the speech app: Transcribe (components/speech_transcribe.ari) and Speak
+# (components/speech_speak.ari), each in its own window, with a menu to show either again.
+#
+#   arigl run apps/speech/main.ari          # bin/speech runs this on a desktop: the microphone too
+#   ari run apps/speech/main.ari            # a terminal: recordings and clips, no microphone
+#   CVC_SPEECH_FAKE=1 arigl run --no-saved-settings apps/speech/main.ari
+#                                           # SP0's test provider, the user's speech choices kept
+#                                           # out of the settings store
+#
+# The speech forms come with a libcvc that has SP0. On a host without them both windows say so,
+# and their controls are greyed out; `arigl run --terminal` has none, so in a terminal it is ari.
+#
+# How: a mounts: slot with two entries, written by init:. Each is marked catalog "1", so both run
+# as local principals of this app; a file mount without the mark is sandboxed, and there every
+# speech, stream and file verb raises PermissionError. Both reach the host's one speech service,
+# so a clip Speak keeps can be transcribed by its URI. Each is an application in the menu bar, with
+# Restart, Quit and Close; View opens its window again, and brings it back after a Close or a Quit.
+
+meta:
+  name: Speech
+  min_libcvc: "4.0.21"
+  description: Speech to text and text to speech, through the speech service the host has.
+
+# Where windows are placed in px (arigl), the two open side by side, their tops level: Transcribe
+# (560 px wide) at x 40, Speak (340 px wide) at x 610, both at y 80, the first time only (a
+# window's geometry, once the user moves it, is theirs). A geometry counts from the top of the
+# view, under the menu bar, and a window's pos: from the bottom of the menu bar, whose height
+# varies with the font, so both are given as geometries. In a terminal 610 px is past an
+# 80-column screen's edge, so there each keeps the place it gives itself: Speak opens under
+# Transcribe, and View brings it to the front.
+init: |
+  (begin
+    (state-set "app.apps.transcribe.catalog" "1")
+    (state-set "app.apps.transcribe.uri" "../../components/speech_transcribe.ari")
+    (state-set "app.apps.speak.catalog" "1")
+    (state-set "app.apps.speak.uri" "../../components/speech_speak.ari")
+    (if (and (has? "gl.scene") (= (or (state-get "includes.transcribe.tree.speech_transcribe.geometry") "") ""))
+      (state-set "includes.transcribe.tree.speech_transcribe.geometry" "40,80,0,0")
+      nil)
+    (if (and (has? "gl.scene") (= (or (state-get "includes.speak.tree.speech_speak.geometry") "") ""))
+      (state-set "includes.speak.tree.speech_speak.geometry" "610,80,0,0")
+      nil))
+
+# A mount's state is under includes.<id> in this document's scope, so its windows' keys are
+# includes.<id>.tree.<window id>.*. Writing the entry again after Close mounts it again, resumed
+# from that state (its init: not run again, and the keys its state: seeds keep their values);
+# catalog first, since the principal is decided as the entry opens. After its own Quit the entry is still there (ariadne.apps.<id>.running is "0") and
+# writing it changes nothing, so the entry goes instead, which closes the mount and ends the quit;
+# on_tick writes it back (app.reopen.<id>) once the mount has closed, which the host shows by
+# dropping ariadne.apps.<id>. Written back in the same action, the host would not see it go.
+functions: |
+  (defun speech-mount (id file)
+    (state-set (string.join (list "app.apps." id ".catalog") "") "1")
+    (state-set (string.join (list "app.apps." id ".uri") "") file))
+  (defun speech-show (id file window)
+    (if (= (state-get (string.join (list "ariadne.apps." id ".running") "")) "0")
+      (begin
+        (state-delete (string.join (list "app.apps." id) ""))
+        (state-set (string.join (list "app.reopen." id) "") file))
+      (speech-mount id file))
+    (state-set (string.join (list "includes." id ".tree." window ".open") "") "1")
+    (state-set (string.join (list "includes." id ".tree." window ".raise") "") "1"))
+  (defun speech-reopen (id)
+    (set file (or (state-get (string.join (list "app.reopen." id) "")) ""))
+    (if (and (not (= file ""))
+             (is-null (state-get (string.join (list "ariadne.apps." id ".running") ""))))
+      (begin
+        (speech-mount id file)
+        (state-delete (string.join (list "app.reopen." id) "")))
+      #f))
+
+# View after a Quit (speech-show, above): the entry written back once its mount has closed.
+on_tick: |
+  (begin (speech-reopen "transcribe") (speech-reopen "speak"))
+
+root:
+  - mounts: app.apps
+
+menubar:
+  - menu: View
+    items:
+      - menu_item: Transcribe
+        on: (speech-show "transcribe" "../../components/speech_transcribe.ari" "speech_transcribe")
+      - menu_item: Speak
+        on: (speech-show "speak" "../../components/speech_speak.ari" "speech_speak")
+      - separator
+      - menu_item: Quit
+        on: quit
+
+# The app's tests (libcvc's docs/ARIADNE.md 13), which tests/speech.sh runs with `arigl test` and
+# `ari test`: both components mounted as local principals, both saying so where the host has no
+# provider, a clip Speak keeps transcribed by Transcribe, each driven through its request key
+# (nothing is clicked under arigl test), and View bringing Speak back. The second runs only on a
+# host with the speech forms and no provider, the third only with SP0's fake provider
+# (CVC_SPEECH_FAKE=1); each ends at once elsewhere, and prints a line as its last form
+# ("speech-noprovider-ran: ...", "speech-fake-ran: ..."), which tests/speech.sh looks for. They run
+# in order, the first waiting for both components to be up. A test has an action's 5000 steps
+# (4.0.21 takes no max_steps:), and a turn of a wait costs 30 to 60 of them, so a test's waits come
+# to at most 80 turns, on one or two keys.
+tests:
+  mounts_both: |
+    (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" (str v)) " ")))
+    (is "app.apps.transcribe.uri" "../../components/speech_transcribe.ari")
+    (is "app.apps.transcribe.catalog" "1")
+    (is "app.apps.speak.uri" "../../components/speech_speak.ari")
+    (is "app.apps.speak.catalog" "1")
+    (set has (if (has? "speech.caps") "1" "0"))
+    (set t-up (if (= has "1") "includes.transcribe.transcribe.ready" "includes.transcribe.transcribe.has_speech"))
+    (set s-up (if (= has "1") "includes.speak.speak.ready" "includes.speak.speak.has_speech"))
+    (set n 0)
+    (while (and (< n 40) (or (= (or (state-get t-up) "") "") (= (or (state-get s-up) "") "")))
+      (sleep 0.25) (set n (+ n 1)))
+    (assert (not (= (or (state-get t-up) "") "")) (string.join (list "Transcribe is not up:" t-up "is empty") " "))
+    (assert (not (= (or (state-get s-up) "") "")) (string.join (list "Speak is not up:" s-up "is empty") " "))
+    (is "app.apps.transcribe.status" "open")
+    (is "app.apps.speak.status" "open")
+    (is "app.apps.transcribe.principal" "local")
+    (is "app.apps.speak.principal" "local")
+    (is "includes.transcribe.transcribe.has_speech" has)
+    (is "includes.speak.speak.has_speech" has)
+    (is "includes.transcribe.tree.speech_transcribe.open" "1")
+    (is "includes.speak.tree.speech_speak.open" "1")
+
+  # A host with the speech forms and no provider: each window says so.
+  without_a_provider_both_say_so: |
+    (if (not (has? "speech.caps")) (return nil))
+    (if (not (= (or (state-get "includes.speak.speech.caps.providers") "") "")) (return nil))
+    (set says-s (or (state-get "includes.speak.speak.no_speech") ""))
+    (set says-t (or (state-get "includes.transcribe.transcribe.no_provider") ""))
+    (assert (string.starts-with says-s "No speech provider here")
+            (string.join (list "Speak does not say there is no provider:" says-s) " "))
+    (assert (string.starts-with says-t "No speech provider here")
+            (string.join (list "Transcribe does not say there is no provider:" says-t) " "))
+    (print "speech-noprovider-ran: app without_a_provider_both_say_so")
+
+  a_kept_clip_is_transcribed: |
+    (if (not (has? "speech.caps")) (return nil))
+    (if (not (string.contains (or (state-get "includes.speak.speech.caps.providers") "") "fake")) (return nil))
+    (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" (str v)) " ")))
+    (state-set "includes.speak.speak.output" "clip")
+    (state-set "includes.speak.speak.prompt" "One. Two. Three.")
+    (state-set "includes.speak.speak.request" "speak")
+    (set n 0)
+    (while (and (< n 40) (= (or (state-get "includes.speak.speak.clip") "") "")) (sleep 0.25) (set n (+ n 1)))
+    (set clip (or (state-get "includes.speak.speak.clip") ""))
+    (assert (string.starts-with clip "speech://clip/")
+            (string.join (list "Speak kept no clip:" (str (state-get "includes.speak.speak.error"))) " "))
+    (state-set "includes.transcribe.transcribe.source.uri" clip)
+    (state-set "includes.transcribe.transcribe.request" "transcribe-uri")
+    (set n 0)
+    (while (and (< n 40) (= (or (state-get "includes.transcribe.transcribe.text") "") "")) (sleep 0.25) (set n (+ n 1)))
+    (assert (= (or (state-get "includes.transcribe.transcribe.error") "") "")
+            (state-get "includes.transcribe.transcribe.error"))
+    (is "includes.transcribe.transcribe.text" "sound 1 sound 2 sound 3")
+    (is "includes.transcribe.speech.provider" "fake")
+    (is "includes.transcribe.speech.where" "this device")
+    (print "speech-fake-ran: app a_kept_clip_is_transcribed")
+
+  # View after Speak's Close, which takes its entry: written again, the mount resumes. A key its
+  # state: seeds (speak.last) keeps the value written before the Close, which a mount that started
+  # again would seed back to "", and its window, closed first, is opened by View.
+  view_after_close: |
+    (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" (str v)) " ")))
+    (state-set "includes.speak.app_test.kept" "1")
+    (state-set "includes.speak.speak.last" "app_test")
+    (state-set "includes.speak.tree.speech_speak.open" "0")
+    (state-delete "app.apps.speak")
+    (set n 0)
+    (while (and (< n 40) (not (is-null (state-get "ariadne.apps.speak.running")))) (sleep 0.25) (set n (+ n 1)))
+    (assert (is-null (state-get "ariadne.apps.speak.running")) "Speak's mount did not close")
+    (speech-show "speak" "../../components/speech_speak.ari" "speech_speak")
+    (set n 0)
+    (while (and (< n 40) (not (= (state-get "ariadne.apps.speak.running") "1"))) (sleep 0.25) (set n (+ n 1)))
+    (is "ariadne.apps.speak.running" "1")
+    (is "app.apps.speak.status" "open")
+    (is "app.apps.speak.principal" "local")
+    (is "includes.speak.tree.speech_speak.open" "1")
+    (is "includes.speak.app_test.kept" "1")
+    (is "includes.speak.speak.last" "app_test")
+
+  # View after Speak's Quit: speech-show takes the entry and leaves app.reopen.speak, and on_tick
+  # writes the entry back once the mount has closed. A test can't quit a mount, so this starts
+  # there.
+  view_after_quit: |
+    (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" (str v)) " ")))
+    (state-delete "app.apps.speak")
+    (state-set "app.reopen.speak" "../../components/speech_speak.ari")
+    (set n 0)
+    (while (and (< n 40) (not (= (or (state-get "app.reopen.speak") "") ""))) (sleep 0.25) (set n (+ n 1)))
+    (assert (= (or (state-get "app.reopen.speak") "") "") "on_tick did not write Speak's entry back")
+    (set n 0)
+    (while (and (< n 40) (not (= (state-get "ariadne.apps.speak.running") "1"))) (sleep 0.25) (set n (+ n 1)))
+    (is "ariadne.apps.speak.running" "1")
+    (is "app.apps.speak.status" "open")
+    (is "app.apps.speak.catalog" "1")
+    (is "app.apps.speak.uri" "../../components/speech_speak.ari")
+    (is "app.apps.speak.principal" "local")
+    (is "includes.speak.app_test.kept" "1")
+    (is "includes.speak.speak.last" "app_test")
+    (state-delete "includes.speak.app_test")
+    (state-set "includes.speak.speak.last" "")

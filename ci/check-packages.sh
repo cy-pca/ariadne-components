@@ -6,14 +6,15 @@
 #   ci/check-packages.sh PREFIX
 #
 #  1. the files: the apps, the components and their assets under share/ariadne-components, each
-#     component again under share/libcvc/ariadne/components/ariadne-components, the launcher;
+#     component again under share/libcvc/ariadne/components/ariadne-components, the launchers;
 #  2. tests/host_cvc.ari, a host that names the earth only by
 #     cvc://components/ariadne-components/earth_view.ari, run by PREFIX's arigl with no
 #     --component-path: it loads with no warning, and the earth is its main screen, the host's own
 #     window over it (a PNG, checked);
 #  3. the same host in PREFIX's ari: the component's terminal globe, by the same cvc:// URL;
 #  4. the installed app: bin/earth --dry-run runs PREFIX's arigl on PREFIX's main.ari, and a
-#     snapshot of what it runs shows the globe.
+#     snapshot of what it runs shows the globe; bin/speech --dry-run runs PREFIX's arigl on the
+#     Speech app's.
 set -uo pipefail
 
 [[ $# -eq 1 ]] || { echo "usage: $0 PREFIX" >&2; exit 2; }
@@ -26,7 +27,8 @@ export EARTH_TEST_OUT=${EARTH_TEST_OUT:-$(mktemp -d)}
 
 # 1. the files
 missing=
-for f in bin/earth bin/earth.cmd share/ariadne-components/apps/earth/main.ari share/ariadne-components/apps/catalog.json \
+for f in bin/earth bin/earth.cmd bin/speech bin/speech.cmd share/ariadne-components/apps/speech/main.ari \
+         share/ariadne-components/apps/earth/main.ari share/ariadne-components/apps/catalog.json \
          share/ariadne-components/components/earth_view.ari share/ariadne-components/components/earth/sphere.ply \
          share/ariadne-components/components/earth/NOTICE.md \
          share/ariadne-components/components/earth/textures/earth_atlas.jpg \
@@ -75,5 +77,8 @@ check "packages: bin/earth runs the prefix's arigl on the prefix's app" "$out/pk
 "$ARIGL" snapshot --width 960 --height 540 --frames 20 --png "$out/pkg-app.png" \
   "$prefix/share/ariadne-components/apps/earth/main.ari" --time 1797638400 --spin 0 --weather 0 >"$out/pkg-app.log" 2>&1
 check_png "packages: the installed app draws the globe" "$out/pkg-app.png" --box 0.3,0.1,0.7,0.9 --min-earth 0.22
+DISPLAY=${DISPLAY:-:99} "$prefix/bin/speech" --dry-run >"$out/pkg-speech-launcher.txt" 2>&1
+check "packages: bin/speech runs the prefix's arigl on the prefix's Speech app" "$out/pkg-speech-launcher.txt" \
+  "$prefix/bin/arigl 'run' '$prefix/share/ariadne-components/apps/speech/main.ari'"
 
 finish

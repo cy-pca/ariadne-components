@@ -35,6 +35,95 @@ from cvcpkg). CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) run
 packaged hosts from
 cvcpkg.org, under Xvfb, and keeps the pictures as the `screenshots` artifact.
 
+## Speech
+
+```sh
+ARIGL=<libcvc>/build/bin/arigl ARI=<libcvc>/build/bin/ari bash tests/speech.sh   # hosts with SP0
+ARI_OLD=~/deps/bin/ari ARIGL=... ARI=... bash tests/speech.sh       # also an ari without it
+```
+
+`tests/speech.sh` tests the speech components ([speech.md](speech.md)) and their app against
+libcvc's fake provider, so it needs no engine, no model and no GPU:
+
+- `tests/fixtures/two_sounds.wav` is what `tools/make_speech_fixture.py` makes;
+- on a host without SP0 (arigl or ari, whichever lacks it, and `ARI_OLD`): the documents load with
+  only the optional requirements' notes, their tests pass on the no-speech path (both components'
+  `asks_the_host` prints `speech-none-ran: ...` there), and in ari each component says the host has
+  no speech service. A host before 4.0.23 fails a test run on any optional requirement it lacks
+  ([transfix/libcvc#2061](https://github.com/transfix/libcvc/pull/2061) made them notes), so on
+  4.0.21 and 4.0.22 those tests are skipped, saying why;
+- `bin/speech --dry-run`: `arigl run` on a display, `ari run` in a terminal;
+
+The rest needs an arigl with SP0:
+
+- `arigl check` and `ari check` of the three documents: no warning but the optional requirements'
+  notes;
+- each document's own `tests:` block, in `arigl test` and `ari test` with `CVC_SPEECH_FAKE=1`, and
+  in `arigl test` again without it (a host with the service and no provider). A test that needs
+  the fake, or needs no provider, returns at its guard in the other mode and passes, so the tests
+  that show each mode print a line as their last form (`speech-fake-ran: ...`,
+  `speech-noprovider-ran: ...`), and the script fails a run whose report lacks them;
+- snapshots with the fake provider: each document in an arigl window (PNGs), and each component in
+  ari, its text checked for the window and the fake's model;
+
+Its reports, logs and pictures go to `$EARTH_TEST_OUT` as `tests/run.sh`'s do, each named
+`speech-*`, and `CVC_ARI_COVERAGE` works as there.
+
+The fake provider is there only when the host's environment has `CVC_SPEECH_FAKE=1` as it starts:
+a document cannot turn it on, so the script sets it for each run. It hears each sound in a
+recording as `sound N`, and speaks text as a tone of 0.06 s a character (*Trying it* in
+[speech.md](speech.md)). The recording the tests read, `tests/fixtures/two_sounds.wav`, is made by
+`tools/make_speech_fixture.py`: 16 kHz mono 16-bit PCM, a 300 Hz tone at half scale for 0.5 s, 0.5 s
+of quiet, the tone for 0.3 s and 0.3 s of quiet, which the fake hears as `sound 1 sound 2`.
+
+The tests are programs, not clicks: `arigl test` plays no scripted input, so every button calls a
+named function, and each component takes a `request` key that a test (or another document) writes.
+`file-pick` needs a person, so the tests give recordings and text files as bytes. The microphone is
+tested with the capture's test tone, where the host has the stream verbs (arigl); muting it for a
+moment ends each sound.
+
+**It needs a host with libcvc's speech service, SP0**
+([transfix/libcvc#2068](https://github.com/transfix/libcvc/pull/2068)), and no release has it yet.
+The script asks `"$ARIGL" info --functions` for `speech.caps` (the SP0 branch reports the released
+version, 4.0.23, so the version cannot tell) and, when it is not there, runs the no-speech checks
+above and skips the rest, saying why. CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))
+runs it after `tests/run.sh` on the packaged hosts (4.0.23), so CI checks the no-speech path until
+a libcvc release with SP0 is on cvcpkg.
+
+**On Windows, with a local SP0 build.** Until then, test against a libcvc build of SP0's branch
+(`feat/speech-sp0`):
+
+1. Configure it with cvcGL and both terminal backends: `-DCVC_BUILD_CVCGL=ON -DCVC_BUILD_ARI=ON
+   -DCVC_BUILD_ARIGL=ON -DCVC_BUILD_TESTS=ON`, with FTXUI and tvision found (the configure prints
+   `FTXUI terminal backend ENABLED`, `tvision terminal backend ENABLED` and `cvcGL: SDL3
+   input/peripheral seam ENABLED`). FFmpeg (`CVC_FFMPEG_*`, from cvcpkg's `ffmpeg-lgpl`) is
+   optional: without it `audio:` shows *unsupported*, and a clip cannot be played by hand.
+2. Build the targets `ari`, `arigl` and `speech_test`. `arigl.exe info --functions` then lists
+   `speech.caps`, and `ari.exe info` says FTXUI is there. A build with no cvcGL or FTXUI can still
+   `ari check` a document (it loads it and checks its `requires:`), but not test, snapshot or run
+   it.
+3. In Git Bash, from this checkout, with the build's `bin` and its dependencies' DLLs on `PATH`.
+   The fixture's check and the pictures need Python 3 (with Pillow, to look inside the pictures):
+   set `PYTHON=/c/.../python.exe` where `python3` is missing or is the Microsoft Store's stub.
+
+   ```sh
+   B=/c/src/libcvc/build-win/bin           # the build's hosts
+   ARIGL=$B/arigl.exe ARI=$B/ari.exe bash tests/speech.sh
+   CVC_SPEECH_FAKE=1 $B/arigl.exe test --width 640 --height 480 --timeout 120 \
+     components/speech_transcribe.ari      # one document's tests
+   ```
+
+   Name the hosts by POSIX paths (`/c/...`), `ARI_OLD` too: `tests/lib.sh` takes any other as
+   relative to the working directory. `arigl test` draws offscreen with the desktop's own GL in an
+   interactive session, with no Xvfb or Mesa.
+4. A real microphone can only be tried by hand: `CVC_SPEECH_FAKE=1 arigl.exe run
+   --no-saved-settings apps/speech/main.ari`, then *Microphone*, the first input, Start, and speak.
+   Each sound shows as `sound N`. `--no-saved-settings` keeps the fake's models out of the user's
+   speech settings.
+
+Without SP0, the documents still load: `ari check` and `arigl check` on 4.0.21 and 4.0.23 give
+only the optional requirements' notes, and the components say the host has no speech service.
+
 ## The site
 
 `site/build.py` builds the GitHub Pages site from `site/components.json`, one entry per
@@ -63,8 +152,9 @@ python3 -m http.server -d _site    # then http://localhost:8000/
 `recipes/ariadne-components` is a cvcpkg recipe (documents and assets, `platform: any`) that
 installs `share/ariadne-components/`, each component again under
 `share/libcvc/ariadne/components/ariadne-components/` (so `cvc://components/ariadne-components/...`
-finds it), and `bin/earth`. It depends on the `arigl` and `ari` packages. CI builds and packs it
-and checks the install (`ci/check-packages.sh`).
+finds it), and the launchers `bin/earth` and `bin/speech` (with their `.cmd`s). It depends on the
+`arigl` and `ari` packages. CI builds and packs it and checks the install
+(`ci/check-packages.sh`).
 
 Publishing it to cvcpkg.org, under the cy-pca organisation, is
 [`.github/workflows/publish.yml`](../.github/workflows/publish.yml), run by hand from `main` after the
