@@ -42,10 +42,12 @@ cvcpkg.org, under Xvfb, and keeps the pictures as the `screenshots` artifact.
 ```sh
 ARIGL=<libcvc>/build/bin/arigl ARI=<libcvc>/build/bin/ari bash tests/speech.sh   # hosts with SP0
 ARI_OLD=~/deps/bin/ari ARIGL=... ARI=... bash tests/speech.sh       # also an ari without it
+SPEECH_PREFIX=~/deps ARIGL=... ARI=... bash tests/speech.sh         # also the real engines
 ```
 
 `tests/speech.sh` tests the speech components ([speech.md](speech.md)) and their app against
-libcvc's fake provider, so it needs no engine, no model and no GPU:
+libcvc's fake provider, so it needs no engine, no model and no GPU, and against the real engines
+where `SPEECH_PREFIX` names a prefix that has them:
 
 - `tests/fixtures/two_sounds.wav` is what `tools/make_speech_fixture.py` makes;
 - on a host without SP0 (arigl or ari, whichever lacks it, and `ARI_OLD`): the documents load with
@@ -67,6 +69,12 @@ The rest needs an arigl with SP0:
   `speech-noprovider-ran: ...`), and the script fails a run whose report lacks them;
 - snapshots with the fake provider: each document in an arigl window (PNGs), and each component in
   ari, its text checked for the window and the fake's model;
+- with `SPEECH_PREFIX` (libcvc's native provider, SP1): Transcribe's and Speak's tests in
+  `arigl test` with the engines and models installed there, whose real-engine tests
+  (`hears_speech_for_real`: Speak's engine says a sentence, Transcribe hears it back, and its words
+  are checked; `speaks_for_real`) print `speech-native-ran: ...` at their ends. Every other run
+  has the native provider off (`CVC_SPEECH_NATIVE=0`), so engines installed beside a host change
+  nothing in them. Without `SPEECH_PREFIX` this part is skipped.
 
 Its reports, logs and pictures go to `$EARTH_TEST_OUT` as `tests/run.sh`'s do, each named
 `speech-*`, and `CVC_ARI_COVERAGE` works as there.
@@ -118,10 +126,21 @@ a libcvc release with SP0 is on cvcpkg.
    Name the hosts by POSIX paths (`/c/...`), `ARI_OLD` too: `tests/lib.sh` takes any other as
    relative to the working directory. `arigl test` draws offscreen with the desktop's own GL in an
    interactive session, with no Xvfb or Mesa.
-4. A real microphone can only be tried by hand: `CVC_SPEECH_FAKE=1 arigl.exe run
-   --no-saved-settings apps/speech/main.ari`, then *Microphone*, the first input, Start, and speak.
-   Each sound shows as `sound N`. `--no-saved-settings` keeps the fake's models out of the user's
-   speech settings.
+4. A real microphone can only be tried by hand: `CVC_SPEECH_PREFIX=C:/deps arigl.exe run
+   apps/speech/main.ari` with the engines installed there (or `CVC_SPEECH_FAKE=1` and
+   `--no-saved-settings` for the fake, which shows each sound as `sound N` and whose models then
+   stay out of the user's speech settings), then *Microphone*, the first input, Start, and speak.
+5. The real engines (*Real speech* in [speech.md](speech.md)), from cvcpkg into a prefix of their
+   own:
+
+   ```sh
+   cvcpkg install whisper-cpp-cuda whisper-cpp-model-base-en audio-cpp-cuda \
+     audio-cpp-model-kokoro-82m-q8-0 --prefix /c/deps/speech
+   SPEECH_PREFIX='C:\deps\speech' ARIGL=$B/arigl.exe ARI=$B/ari.exe bash tests/speech.sh
+   ```
+
+   On Windows give `SPEECH_PREFIX` as a Windows path: the host reads it, and several are
+   separated by `;`.
 
 Without SP0, the documents still load: `ari check` and `arigl check` on 4.0.21 and 4.0.23 give
 only the optional requirements' notes, and the components say the host has no speech service.
