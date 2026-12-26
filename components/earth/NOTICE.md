@@ -23,6 +23,7 @@ businesses and the public.
 | `textures/clouds.jpg`, bottom half, blue: the clouds' texture | The Blue Marble (2002), clouds: `cloud_combined_2048.jpg` | NASA Goddard Space Flight Center; image by Reto Stöckli, enhancements by Robert Simmon |
 | `textures/moon_atlas.jpg`: the moon's colour (top two thirds) and height (bottom third) | NASA's CGI Moon Kit: `lroc_color_poles_2k.tif` (LRO LROC WAC colour) and `ldem_3_8bit.jpg` (LOLA elevation) | NASA's Scientific Visualization Studio (Ernie Wright), using Lunar Reconnaissance Orbiter data (LROC, LOLA) |
 | `frames/earth_*.jpg` | rendered from the scene above by `tools/render-frames.sh` | the textures' credits above |
+| `icons/earth-*.png` | the app's icon, drawn by `tools/make_icons.py` from `textures/earth_atlas.jpg` (the day map, the ocean mask and the depth) and `textures/clouds.jpg` (the 2002 Blue Marble's clouds) | the textures' credits above |
 | the relief tiers' tiles (not files here: the `earth-relief-l1`, `-l2` and `-l3` cvcpkg packages, fetched at run time where the host's network reaches cvcpkg.org) | cut by `tools/make_tiles.py`, laid out as `textures/earth_atlas.jpg` is, from the same Blue Marble Next Generation maps and Black Marble 2016, and ETOPO 2022 (below: 60 arc-seconds for tiers 1 and 2, 30 for tier 3) | the credits of the atlas's rows above, and NOAA's below |
 
 ## NOAA's relief: ETOPO 2022

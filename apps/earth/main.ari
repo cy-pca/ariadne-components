@@ -22,6 +22,15 @@ meta:
   name: Earth
   min_libcvc: "4.0.21"
   description: The earth, a turning globe under a sun, as the main screen or in a viewer window.
+  # the icon a shell draws beside its name (Apps, the launcher): tools/make_icons.py
+  icons:
+    - { src: ../../components/earth/icons/earth-16.png, size: 16 }
+    - { src: ../../components/earth/icons/earth-24.png, size: 24 }
+    - { src: ../../components/earth/icons/earth-32.png, size: 32 }
+    - { src: ../../components/earth/icons/earth-48.png, size: 48 }
+    - { src: ../../components/earth/icons/earth-64.png, size: 64 }
+    - { src: ../../components/earth/icons/earth-128.png, size: 128 }
+    - { src: ../../components/earth/icons/earth-256.png, size: 256 }
 
 requires:
   - name: gl.scene
