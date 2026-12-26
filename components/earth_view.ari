@@ -1572,7 +1572,8 @@ tests:
                             (* 0.3 (/ (float (state-get "earth.camera_altitude_km")) 6378.137)))) 1e-3)
             "back out, the near plane by the height again")
 
-  # The controls (Windows > Earth controls; its settings page in a shell): it opens over the scene,
+  # The controls (Earth > Settings, in a shell Apps > Earth > Settings; its settings page in a
+  # shell): it opens over the scene,
   # where its widgets are drawn.
   the_controls_open: |
     (defun ticks (n) (set g (+ (int (state-get "earth.ticks")) n)) (while (< (int (state-get "earth.ticks")) g) (sleep 0.05)))
@@ -1720,8 +1721,18 @@ contributes:
       children:
         - include: earth_controls
 
+# Its own menu (role: app): in a shell its items are straight in its entry, Apps > Earth (the
+# shell's app_menus: Apps); in a host that loads it, in that host's Earth menu; alone, a menu of
+# its bar. Settings opens and closes the controls, so the Windows menu leaves them out.
+menubar:
+  - menu: Earth
+    role: app
+    items:
+      - menu_item: Settings
+        bind: tree.earth_controls.open
+
 windows:
-  # The globe's controls, closed at first: Windows > Earth controls opens it.
+  # The globe's controls, closed at first: Earth > Settings opens it.
   - window: Earth controls
     id: earth_controls
     visible_when: (has? "gl.scene")
@@ -1730,8 +1741,9 @@ windows:
       - include: earth_controls
   # A terminal without GL: the globe, pre-rendered from this scene for each hour of a day
   # (tools/render-frames.sh), in half-blocks or a kitty/Sixel terminal's real pixels, the hour's
-  # frame shown.
-  - window: Earth
+  # frame shown. Its title is its own: a shell's viewer window for the earth is "Earth", and the
+  # Windows menu lists this window too (greyed where it can't show), by its title.
+  - window: Earth, pre-rendered
     id: earth_terminal
     visible_when: (not (has? "gl.scene"))
     children:
