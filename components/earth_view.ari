@@ -2074,7 +2074,12 @@ scene:
                   // broad, soft patch round the sun's mirror point, not a pinpoint. Cox and Munk's
                   // facets (their slopes Gaussian, the variance 0.003 + 0.00512 a m/s of wind, here
                   // 4), each a mirror with water's Fresnel reflectance (Schlick, 0.02 face on): the
-                  // radiance over the sun's irradiance, L / E = F p / (4 cos(view) cos^4(facet)).
+                  // radiance over the sun's irradiance, L / E = F p G / (4 cos(view) cos^4(facet)).
+                  // At a slant the waves hide one another from the sun and from the eye (G, Smith's
+                  // masking and shadowing in Schlick's fit), and the light crosses far more air on
+                  // its way down and up (about 1/cos of it each way, an optical depth of 0.10
+                  // straight down): without them the 1/cos(view) ran away at the limb, a blaze on
+                  // the dark side's edge with the sun behind the earth.
                   float eGlintCM(vec3 n, vec3 l, vec3 v) {
                     float nl = dot(n, l), nv = dot(n, v);
                     if (nl <= 0.0 || nv <= 0.0) return 0.0;
@@ -2083,7 +2088,10 @@ scene:
                     float s2 = 0.0235;
                     float p = exp(-(1.0 - c2) / (c2 * s2)) / (3.14159265 * s2 * c2 * c2);
                     float f = 0.02 + 0.98 * pow(1.0 - clamp(dot(h, v), 0.0, 1.0), 5.0);
-                    return f * p / (4.0 * max(nv, 0.05));
+                    float k = sqrt(2.0 * s2 / 3.14159265);
+                    float g = (nl / (nl * (1.0 - k) + k)) * (nv / (nv * (1.0 - k) + k));
+                    float air = exp(-0.10 * (1.0 / (nv + 0.03) + 1.0 / (nl + 0.03)));
+                    return f * p * g * air / (4.0 * max(nv, 1e-3));
                   }
                   // The open sea's own colour. The day map is Blue Marble with its bathymetry shaded
                   // in: pale over the shelves and plateaus, near black over the trenches, which no
@@ -2187,7 +2195,7 @@ scene:
                       vec3 eWaterCol = eSeaColour(eDayMap, eDepth) * (eAmb + eDif * max(dot(eN, eL), 0.0) * lightColor0);
                       float eA = eWater * (1.0 - exp(-eDepth / eLightReach));
                       eCol = mix(eCol, eWaterCol, eA)
-                           + eWater * (2.0 * 3.14159265 * eGlintCM(eN, eL, eV) * lightColor0 + eSkyInSea(eN, eV, eDay));
+                           + eWater * (2.6 * 3.14159265 * eGlintCM(eN, eL, eV) * lightColor0 + eSkyInSea(eN, eV, eDay));
                   #endif
                   #else
                       // The sea as photographs of the earth show it (eSeaColour: the day map's
@@ -2203,7 +2211,7 @@ scene:
                       vec3 eTint = mix(vec3(1.0), vec3(eFloor), eWater);
                       vec3 eBase = mix(eDayMap, eSeaColour(eDayMap, eDepth), eWater);
                       eCol = eBase * eTint * (eAmb + eDif * max(eNL, 0.0) * lightColor0)
-                           + eWater * (2.0 * 3.14159265 * eGlintCM(eN, eL, eV) * lightColor0 + eSkyInSea(eN, eV, eDay))
+                           + eWater * (2.6 * 3.14159265 * eGlintCM(eN, eL, eV) * lightColor0 + eSkyInSea(eN, eV, eDay))
                            + 0.9 * eSurf.g * (1.0 - eDay) * vec3(1.0, 0.78, 0.52);
                   #endif
                       // The grid of latitude and longitude, its lines a pixel wide at any zoom:
