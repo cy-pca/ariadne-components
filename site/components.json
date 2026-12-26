@@ -88,7 +88,7 @@
           ]
         },
         {
-          "label": "The SPA's two-minute spin",
+          "label": "Two minutes a turn",
           "args": [
             "--spin",
             "120"
@@ -176,7 +176,7 @@
         ],
         [
           "--spin S",
-          "seconds a turn: 86400 real time (the default), 120 the SPA's spin, 0 still"
+          "seconds a turn: 86400 real time (the default), 120 two minutes a turn, 0 still"
         ],
         [
           "--framing F",
