@@ -193,7 +193,7 @@ check_not "arigl: ... and through the low-memory mapper" "$out/earth-floor-lowme
 # over a lit globe, in both mappers
 shot earth-glass -- "$comp" "${fixed[@]}" --sea glass --no-clouds --framing zoom --place -40,172 --altitude 2500
 check_png "arigl: --sea glass: the sea floor under see-through water" "$out/earth-glass.png" \
-  --box 0,0.06,1,1 --min-earth 0.6 --min-blue 0.2 --max-corner -1
+  --box 0,0.06,1,1 --min-earth 0.35 --min-blue 0.2 --max-corner -1
 check_not "arigl: ... with no shader error" "$out/earth-glass.log" "ERR|" "shader failed"
 shot earth-glass-lowmem CVCGL_LOWMEM_MAPPER=force -- "$comp" "${fixed[@]}" --sea glass --no-clouds
 check_not "arigl: ... and through the low-memory mapper" "$out/earth-glass-lowmem.log" "ERR|" "Shader" "shader failed"
@@ -205,12 +205,13 @@ check_png "arigl: --framing close, the satellite's view" "$out/earth-close.png" 
 # away and show the far side from inside), and through the low-memory mapper too
 zoom=(--framing zoom --place -43.5,170.5)
 shot earth-zoom -- "$comp" "${fixed[@]}" "${zoom[@]}"
+# (the open sea is a dark navy, as photographs show it: lit globe 0.35 of the view at least)
 check_png "arigl: --framing zoom, low over a place: ground and sea fill the view" "$out/earth-zoom.png" \
-  --box 0,0.06,1,1 --min-earth 0.6 --min-blue 0.2 --max-corner -1
+  --box 0,0.06,1,1 --min-earth 0.35 --min-blue 0.2 --max-corner -1
 check_not "arigl: ... with no shader error" "$out/earth-zoom.log" "ERR|" "shader failed"
 shot earth-zoom-lowmem CVCGL_LOWMEM_MAPPER=force -- "$comp" "${fixed[@]}" "${zoom[@]}"
 check_png "arigl: the zoom through WebGL2's low-memory mapper" "$out/earth-zoom-lowmem.png" \
-  --box 0,0.06,1,1 --min-earth 0.6 --min-blue 0.2 --max-corner -1
+  --box 0,0.06,1,1 --min-earth 0.35 --min-blue 0.2 --max-corner -1
 check_not "arigl: ... with no shader error" "$out/earth-zoom-lowmem.log" "ERR|" "Shader" "shader failed"
 shot earth-lowmem CVCGL_LOWMEM_MAPPER=force -- "$comp" "${fixed[@]}"
 check_png "arigl: WebGL2's low-memory mapper draws the same globe (its shaders compile there)" \
@@ -407,8 +408,10 @@ if [ "$(requests "$out/tiers-requests.txt")" = 0 ]; then pass "... and nothing i
 else fail "the relief tiers, far off: the registry was asked" "$out/tiers-requests.txt"; fi
 # the zoom: the tiers' packages come in, and the finer tiles cover the ground
 tier_shot tiers-zoom -- "$comp" "${fixed[@]}" "${zoom[@]}"
+# (the shares of the ground's pixels, --ground: the open sea is one navy, not the day map's colour,
+# so no tile's tint shows on it; the clouds over it still count)
 tint "the relief tiers: the zoom's ground is drawn from their tiles, not the atlas" "$out/tiers-zoom.png" \
-  --box 0,0.06,1,1 --min any=0.3
+  --box 0,0.06,1,1 --ground --min any=0.15
 check "... their packages asked of the registry, at the version the document pins" "$out/tiers-requests.txt" \
   "/v1/packages/earth-relief-l1/latest?org=cy-pca&" "&version=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$tiers_ver")"
 check_not "... with no warning, no shader error" "$out/tiers-zoom.log" "warning: ari" "ERR|" "shader failed"
@@ -426,7 +429,7 @@ for sea in floor glass; do
   check_not "... with no shader error" "$out/tiers-$sea.log" "ERR|" "shader failed"
 done
 tier_shot tiers-lowmem CVCGL_LOWMEM_MAPPER=force -- "$comp" "${fixed[@]}" "${zoom[@]}"
-tint "the relief tiers through WebGL2's low-memory mapper" "$out/tiers-lowmem.png" --box 0,0.06,1,1 --min any=0.3
+tint "the relief tiers through WebGL2's low-memory mapper" "$out/tiers-lowmem.png" --box 0,0.06,1,1 --ground --min any=0.15
 check_not "... with no shader error" "$out/tiers-lowmem.log" "ERR|" "Shader" "shader failed"
 stop_registry
 # the tiers off: --no-tiers, or a host whose network doesn't reach cvcpkg.org (only the stand-in),
@@ -459,7 +462,7 @@ stop_registry
 serve_registry "$out/tiers-partial-requests.txt" --fail earth-relief-l2,earth-relief-l3
 tier_shot tiers-partial -- "$comp" "${fixed[@]}" "${zoom[@]}"
 tint "a registry with tier 1 alone: the zoom is drawn from tier 1's tiles" "$out/tiers-partial.png" \
-  --box 0,0.06,1,1 --min 1=0.3 --max 2=0.01 --max 3=0.01
+  --box 0,0.06,1,1 --ground --min 1=0.15 --max 2=0.01 --max 3=0.01
 asked_once "... the missing tiers asked for once" "$out/tiers-partial-requests.txt" earth-relief-l2 earth-relief-l3
 stop_registry
 
@@ -492,7 +495,7 @@ check "arigl --terminal: the widgets over it" "$out/terminal-arigl.txt" "Windows
 "$ARIGL" snapshot --terminal --ansi --width 100 --height 32 --frames 40 --png "$out/terminal-zoom.png" \
   "$comp" "${fixed[@]}" "${zoom[@]}" >"$out/terminal-zoom.txt" 2>"$out/terminal-zoom.log"
 check_png "arigl --terminal: the zoom framing (its camera, viewers.terminal, written too)" \
-  "$out/terminal-zoom.png" --box 0,0.1,1,1 --min-earth 0.6 --min-blue 0.2 --max-corner -1
+  "$out/terminal-zoom.png" --box 0,0.1,1,1 --min-earth 0.35 --min-blue 0.2 --max-corner -1
 
 # --- 6. ari: no GL ----------------------------------------------------------------------------
 

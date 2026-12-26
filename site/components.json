@@ -76,8 +76,8 @@
         {
           "label": "The sea floor under see-through water",
           "args": [
-            "--sea",
-            "glass",
+            "--transparency",
+            "60",
             "--no-clouds",
             "--framing",
             "zoom",
@@ -115,11 +115,11 @@
         },
         {
           "src": "img/earth-sea-glass.jpg",
-          "caption": "The sea floor under see-through water: New Zealand's shelves and trenches (--sea glass)"
+          "caption": "The sea floor under water 60% see-through: New Zealand's shelves pale through it (--transparency 60)"
         },
         {
           "src": "img/earth-sea-floor.jpg",
-          "caption": "The sea floor, the water taken away, and the grid (--sea floor --grid)"
+          "caption": "The sea floor, the water taken away, and the grid (--transparency 100 --grid)"
         },
         {
           "src": "img/earth-system.jpg",
@@ -127,7 +127,7 @@
         },
         {
           "src": "img/earth-zoom.jpg",
-          "caption": "Zoomed low over New Zealand: ETOPO's relief, shelves and trenches"
+          "caption": "Zoomed low over New Zealand: the sea as photographs show it, its shelves pale, the sun's glint"
         },
         {
           "src": "img/earth-shell-window.jpg",
@@ -191,8 +191,8 @@
           "where the camera is, as an angle from the sun"
         ],
         [
-          "--sea ocean|floor",
-          "the water's surface, or the sea floor with the water taken away"
+          "--transparency P",
+          "the water's transparency, percent: 0 real sea water, opaque; the sea floor shows through as it rises; 100 takes the water away"
         ],
         [
           "--relief X / --grid",
