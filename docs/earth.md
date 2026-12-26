@@ -12,9 +12,8 @@ ETOPO 2022, the cities' lights on the night side, two layers of evolving clouds 
 NASA GIBS, where the network reaches it), the glow of the atmosphere round the limb, the sun in
 the sky, and the moon where a lunar series puts it (Meeus's, about 10″), in its phase, its shadow falling on the
 earth when it hides the sun. It can be zoomed in on, low over a place. It began as TX.WTF's old
-WebGL page background (cy-pca/txwtf-spa
-`web/js/backgrounds/earth.js`, three.js), and it runs both ways: as the main screen (the
-full-window main view behind every window) and in a viewer window.
+WebGL page background (`web/js/backgrounds/earth.js`, three.js), and it runs both ways: as the
+main screen (the full-window main view behind every window) and in a viewer window.
 
 | The main screen (`bin/earth`) | In the Ariadne shell's viewer window | The shell's main screen |
 |---|---|---|
@@ -23,7 +22,7 @@ full-window main view behind every window) and in a viewer window.
 | ![](img/earth-host-background.jpg) | ![](img/earth-web.jpg) | ![](img/earth-arigl-terminal.jpg) |
 | **Sunrise** (`--framing sunrise`): the sun past the limb, the cities' lights | **The 2026-08-12 eclipse**: the moon's shadow over the North Atlantic | **The moon** (`--framing system --moon-distance 10`): drawn close, in its phase |
 | ![](img/earth-sunrise.jpg) | ![](img/earth-eclipse.jpg) | ![](img/earth-system.jpg) |
-| **ari** (FTXUI, no GL): the main window | **ari** (tvision): its window | **Close** (`--framing close`), the SPA's satellite view |
+| **ari** (FTXUI, no GL): the main window | **ari** (tvision): its window | **Close** (`--framing close`), a satellite's view |
 | ![](img/earth-ari-main-window.jpg) | ![](img/earth-ari-tvision-window.jpg) | ![](img/earth-close.jpg) |
 | **The 2028-12-31 lunar eclipse** (`--framing moon`): the moon in the earth's shadow | **The sea floor** (`--sea floor --grid --no-clouds`): the water taken away | **See-through water** (`--sea glass`): New Zealand's shelves and trenches |
 | ![](img/earth-lunar-eclipse.jpg) | ![](img/earth-sea-floor.jpg) | ![](img/earth-sea-glass.jpg) |
@@ -82,7 +81,7 @@ Given on the command line (or a `load:`'s `argv:`), and live afterwards under `e
 | Option | What | Default |
 |---|---|---|
 | `--time T` | the moment shown, seconds since 1970 UTC | now |
-| `--spin S` | seconds a turn: 86400 is real time; 120 the SPA's spin (the clock then runs 720 times as fast, the sun and the moon with it); 0 holds it | 86400 |
+| `--spin S` | seconds a turn: 86400 is real time; 120 two minutes a turn (the clock then runs 720 times as fast, the sun and the moon with it); 0 holds it | 86400 |
 | `--clouds`, `--no-clouds` | the cloud layers | on |
 | `--weather S` | seconds a day of the clouds' weather takes; 0 holds it | 60 |
 | `--tiers`, `--no-tiers` | level of detail: the relief tiers, finer tiles of the ground low over it, fetched from cvcpkg the first time the view wants them, where the host's network reaches `https://cvcpkg.org`: the ground's, the sea floor's or the see-through sea's, as `--sea` has it | on |
@@ -95,7 +94,7 @@ Given on the command line (or a `load:`'s `argv:`), and live afterwards under `e
 | `--moon-distance D` | the moon's distance as drawn: `true`, where it is (56 to 64 earth radii) at its real size, so it is seldom in view; or a number of earth radii, drawn that close and 1.8 times its size (`10` keeps it in view). Its shadow always comes from the real distances | `true` |
 | `--sun DEG` | where the camera is: the angle at the earth from the sun round to it. 0 lights the whole face, 90 puts the terminator down the middle, 180 looks at the night side | 30 |
 | `--size X` | the globe's size | 1 |
-| `--framing F` | `center`; `right` or `left` (beside text, for a background); `close` (near the surface, as the SPA's satellite view); `sunrise` (from the night side, the sun coming up past the limb); `system` (back far enough to see the moon go round); `zoom` (low over a place, looking north across it); `moon` (the moon from the earth's side, as an eclipse of it is seen from the ground) | `center` |
+| `--framing F` | `center`; `right` or `left` (beside text, for a background); `close` (near the surface, a satellite's view); `sunrise` (from the night side, the sun coming up past the limb); `system` (back far enough to see the moon go round); `zoom` (low over a place, looking north across it); `moon` (the moon from the earth's side, as an eclipse of it is seen from the ground) | `center` |
 | `--place LAT,LON` | `zoom`: the place, in degrees, south and west negative. It turns with the earth and the camera follows it. Without it, the point that faces the camera at the `--sun` angle, with the ground turning under it | the point facing the camera |
 | `--altitude KM` | `zoom`: the camera's height over the place. The mouse wheel changes it after that | 1500 |
 | `--from T1`, `--to T2` | a span of time to scrub through, `"YYYY-MM-DD HH:MM"` UTC: the clock runs from T1 to T2 at `--spin`'s rate and round again, and the controls' *Time* slider moves it. The controls' *Eclipses* list sets the span round an eclipse to come (below) | none |
@@ -348,4 +347,4 @@ file's URL and checksum.
   them by `cvcpkg://` at a pinned version, and the host fetches them at run time.
 - `tools/make_sphere.py` makes the sphere mesh, and `tools/render-frames.sh` the terminal frames
   from the scene.
-- The SPA's own textures had no licence and are not used.
+- The old page's own textures had no licence and are not used.

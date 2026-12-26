@@ -12,7 +12,7 @@
 #     requirements a host without GL lists;
 #     tests/gibs_decode.py: today's clouds' shader reads every colour of GIBS's colour map as its
 #     value, and no other colour as one;
-#  2. arigl, the component alone: the globe is the main view (the SPA's look: clouds, glow,
+#  2. arigl, the component alone: the globe is the main view (its look: clouds, glow,
 #     stars), at the framings and the sun's angles, the sun itself from the night side, the moon
 #     (the system framing), the moon's shadow on the earth at the 2026-08-12 eclipse, the zoom
 #     framing low over New Zealand, and through

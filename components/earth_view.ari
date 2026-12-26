@@ -3,7 +3,7 @@
 # earth_view.ari: the earth and the moon under the sun, where they are now, for a main view or a
 # viewer window.
 #
-# It began as TX.WTF's old WebGL page background (cy-pca/txwtf-spa web/js/backgrounds/earth.js):
+# It began as TX.WTF's old WebGL page background (web/js/backgrounds/earth.js, three.js):
 # NASA's Blue Marble on a globe, the sun glinting on the oceans, clouds drifting a little faster
 # than the ground, a blue glow round the limb, and stars. Here the sun is where it is: the
 # day side, the night side (the cities' lights) and the season's tilt come from the date and the
@@ -33,7 +33,7 @@
 # shell's Settings, or a program's state-set):
 #
 #   --time T       the moment shown, in seconds since 1970 UTC (default: now)
-#   --spin S       seconds a turn: 86400 is real time (the default), 120 the SPA's spin (the
+#   --spin S       seconds a turn: 86400 is real time (the default), 120 two minutes a turn (the
 #                  clock then runs 720 times as fast, the sun and the moon keeping up); 0 holds it
 #   --clouds/--no-clouds, --glow/--no-glow, --moon/--no-moon
 #   --sea S        ocean (the water's surface, the default); glass (the sea floor at its depth, under
@@ -54,7 +54,7 @@
 #                  looks at the night side, the sun behind the globe
 #   --size X       the globe's size, 1 the default
 #   --framing F    center, right or left (the globe to one side, for a background with text
-#                  beside it), close (near the surface, as the SPA's satellite view), sunrise
+#                  beside it), close (near the surface, a satellite's view), sunrise
 #                  (from the night side, the sun coming up behind the limb), system (back far
 #                  enough to see the moon go round), zoom (low over a place, looking north
 #                  across it), or moon (the moon from the earth's side, as an eclipse of it is
@@ -121,7 +121,7 @@ requires:
 
 args:
   time: {type: float, help: "the moment shown, seconds since 1970 UTC (default: now)"}
-  spin: {type: float, default: 86400, help: "seconds a turn: 86400 real time, 120 the SPA's spin, 0 still"}
+  spin: {type: float, default: 86400, help: "seconds a turn: 86400 real time, 120 two minutes, 0 still"}
   clouds: {type: bool, default: true, help: the cloud layers}
   weather: {type: float, default: 60, help: "seconds a day of the clouds' weather takes (0 holds it)"}
   live-clouds: {type: bool, default: true, help: "today's clouds from NASA GIBS, where the host's network reaches it"}
@@ -1596,7 +1596,7 @@ units:
     children:
       - combo: Speed
         bind: earth.spin
-        options: [Real time, An hour a turn, Ten minutes a turn, "Two minutes a turn (the SPA's)", Thirty seconds a turn]
+        options: [Real time, An hour a turn, Ten minutes a turn, Two minutes a turn, Thirty seconds a turn]
         values: ["86400", "3600", "600", "120", "30"]
       - checkbox: Paused
         bind: earth.paused
@@ -5041,10 +5041,10 @@ scene:
           transform: { scale: 1.06 }
           casts_shadow: false
           material:
-            color: [0.58, 0.81, 0.94]   # the SPA's 0x93cfef
+            color: [0.58, 0.81, 0.94]   # 0x93cfef
             opacity: { bind: fx.glow, default: 0 }
           # the atmosphere: brightest just outside the limb, fading out to the shell's edge and
-          # quickly in over the globe, brighter on the day side (the SPA's additive Fresnel glow)
+          # quickly in over the globe, brighter on the day side (an additive Fresnel glow)
           shader:
             fragment:
               - at: "//VTK::TCoord::Impl"

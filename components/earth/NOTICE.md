@@ -87,6 +87,6 @@ The source pages:
 
 ## Not used
 
-TX.WTF's SPA drew its earth with `earthmap1k.jpg`, `earthbump1k.jpg`, `earthspec1k.jpg`,
-`earthcloudmap.jpg`, `earthcloudmaptrans.jpg` and `starfield.png` (cy-pca/txwtf-spa `web/textures/`).
+TX.WTF's old page drew its earth with `earthmap1k.jpg`, `earthbump1k.jpg`, `earthspec1k.jpg`,
+`earthcloudmap.jpg`, `earthcloudmaptrans.jpg` and `starfield.png` (its `web/textures/`).
 They came with no licence, so none of them is here.
