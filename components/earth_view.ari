@@ -1730,8 +1730,9 @@ windows:
       - include: earth_controls
   # A terminal without GL: the globe, pre-rendered from this scene for each hour of a day
   # (tools/render-frames.sh), in half-blocks or a kitty/Sixel terminal's real pixels, the hour's
-  # frame shown.
-  - window: Earth
+  # frame shown. Its title is its own: a shell's viewer window for the earth is "Earth", and the
+  # Windows menu lists this window too (greyed where it can't show), by its title.
+  - window: Earth, pre-rendered
     id: earth_terminal
     visible_when: (not (has? "gl.scene"))
     children:
