@@ -100,8 +100,9 @@ zoom="?arg=--time&arg=1797638400&arg=--spin&arg=0&arg=--weather&arg=0&arg=--fram
   >"$out/web-zoom-console.txt" 2>"$out/web-zoom-shot.err"
 if [ -s "$out/web-zoom.png" ]; then pass "web: the zoomed page ran"; else fail "web: no zoomed picture" "$out/web-zoom-shot.err"; fi
 check_not "web: ... no page error, no failed load" "$out/web-zoom-console.txt" "[pageerror]" "failed to load" "Shader" "ERR|"
+# (the open sea is a dark navy, as photographs show it: lit globe 0.35 of the view at least)
 check_png "web: the zoom framing in the browser" "$out/web-zoom.png" \
-  --box 0,0.1,1,1 --min-earth 0.6 --min-blue 0.2 --max-corner -1
+  --box 0,0.1,1,1 --min-earth 0.35 --min-blue 0.2 --max-corner -1
 
 # ... and with the relief tiers, from the stand-in registry on the page's origin
 if [ -z "$tiers" ]; then
@@ -114,8 +115,9 @@ else
   check "web: ... their packages asked of the page's origin" "$out/web-server.log" "GET /v1/packages/earth-relief-l1/latest?"
   for png in web-zoom web-tiers; do
     want=--min; [ "$png" = web-zoom ] && want=--max
-    lim=0.3; [ "$png" = web-zoom ] && lim=0.01
-    if python3 -P "$root/tests/tier_tint.py" "$out/$png.png" --box 0,0.1,1,1 "$want" "any=$lim" >"$work/tint.txt" 2>&1; then
+    # the shares of the ground's pixels (--ground: no tile's tint shows on the open sea's navy)
+    lim=0.15; [ "$png" = web-zoom ] && lim=0.01
+    if python3 -P "$root/tests/tier_tint.py" "$out/$png.png" --box 0,0.1,1,1 --ground "$want" "any=$lim" >"$work/tint.txt" 2>&1; then
       pass "web: $png: $([ "$png" = web-zoom ] && echo "the atlas alone" || echo "the ground drawn from the tiers' tiles") ($(tail -1 "$work/tint.txt"))"
     else
       fail "web: $png: the tiers' tint" "$work/tint.txt"

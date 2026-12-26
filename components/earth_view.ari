@@ -127,7 +127,8 @@ args:
   live-clouds: {type: bool, default: true, help: "today's clouds from NASA GIBS, where the host's network reaches it"}
   tiers: {type: bool, default: true, help: "level of detail: the relief tiers low over the ground, fetched from cvcpkg where the host's network reaches it"}
   glow: {type: bool, default: true, help: the glow round the limb}
-  sea: {type: string, default: ocean, help: "ocean (the water's surface), glass (the sea floor under see-through water) or floor (the water taken away)"}
+  transparency: {type: float, default: 0, help: "the water's transparency, percent: 0 is real sea water, opaque but over the shallowest shelves; the floor shows deeper as it rises; 100 takes the water away"}
+  sea: {type: string, default: "", help: "a shortcut for --transparency: ocean 0, glass 60 (the sea floor under see-through water), floor 100 (the water taken away)"}
   relief: {type: float, default: 18, help: "how many times the shading exaggerates the land's relief (0 flat)"}
   grid: {type: bool, default: false, help: lines of latitude and longitude}
   moon: {type: bool, default: true, help: the moon}
@@ -480,7 +481,7 @@ functions: |
   (defun earth-signature ()
     (string.join (list (state-get "earth.spin") (state-get "earth.clouds") (state-get "earth.glow")
                        (state-get "earth.moon") (state-get "earth.paused") (state-get "earth.weather")
-                       (state-get "earth.live_clouds") (state-get "live.state") (state-get "earth.tiers") (state-get "earth.sea")
+                       (state-get "earth.live_clouds") (state-get "live.state") (state-get "earth.tiers") (state-get "earth.transparency")
                        (state-get "earth.relief") (state-get "earth.grid"))
                  " "))
   (defun earth-camera-signature ()
@@ -515,17 +516,19 @@ functions: |
                                 (if (> (float (state-get "fx.clouds_on")) 0.0) "the packaged days" "none")))
     (state-set "fx.glow" (if (and shaders (= (state-get "earth.glow") "1")) "0.99" "0"))
     (state-set "fx.moon" (if (= (state-get "earth.moon") "1") "1" "0"))
-    ; the sea: its surface (globe), or the floor at its depth with the water taken away
-    ; (globe_floor) or, see-through, over it (globe_glass)
-    (set sea (state-get "earth.sea"))
-    (set floor (or (= sea "floor") (= sea "glass")))
-    (state-set "fx.sea_ocean" (if floor "0" "1"))
+    ; the sea, by the water's transparency: opaque, as sea water is, its surface (globe); the
+    ; floor at its depth under water that much see-through (globe_glass); or at 100 the water
+    ; taken away (globe_floor)
+    (set level (earth-water-level))
+    (set sea (if (= level 0) "ocean" (if (>= level 20) "floor" "glass")))
+    (state-set "fx.sea_ocean" (if (= sea "ocean") "1" "0"))
     (state-set "fx.sea_floor" (if (= sea "floor") "1" "0"))
     (state-set "fx.sea_glass" (if (= sea "glass") "1" "0"))
     ; the relief tiers: the ocean's, the sea floor's or the see-through sea's (their tiles wear
-    ; the shaders of the ground they stand for)
+    ; the shaders of the ground they stand for; the see-through sea's at 60, since a tile, made as
+    ; the view wants it, can't follow the look)
     (set due (earth-tiers-due))
-    (state-set "fx.tiers" (if (and due (not floor)) "1" "0"))
+    (state-set "fx.tiers" (if (and due (= sea "ocean")) "1" "0"))
     (state-set "fx.tiers_floor" (if (and due (= sea "floor")) "1" "0"))
     (state-set "fx.tiers_glass" (if (and due (= sea "glass")) "1" "0"))
     (earth-look)
@@ -538,12 +541,16 @@ functions: |
          (net-allowed? "https://cvcpkg.org/v1/packages/earth-relief-l1/latest")))
   ; The globe's look, which its shaders read from its colour (they get no uniforms of their
   ; own): a paused animation, `look`, whose time sets the colour's green to the relief shading's
-  ; exaggeration over 40 and its blue to the grid, 0 or 1 (times 1 to 2).
+  ; exaggeration over 40 and its blue to the grid and, on the see-through globe, the water's
+  ; transparency (its segments: the animation's comment).
   (defun earth-look ()
     (set relief (math.clamp (num "earth.relief" 18.0) 0.0 39.9))
+    (set k (+ (earth-water-level) (if (= (state-get "earth.grid") "1") 21 0)))
     (state-set "animations.look.playing" "0")
-    (state-set "animations.look.time"
-               (str (+ (/ relief 40.0) (if (= (state-get "earth.grid") "1") 1.0 0.0)))))
+    (state-set "animations.look.time" (str (+ k (/ relief 40.0)))))
+  ; The water's transparency (earth.transparency, percent) in twentieths, 0 to 20.
+  (defun earth-water-level ()
+    (int (+ (/ (math.clamp (num "earth.transparency" 0.0) 0.0 100.0) 5.0) 0.5)))
   ; Whether to start the program that keeps today's clouds (live.program): where the scene's
   ; shaders run, with the clouds and today's clouds on, the host's network reaching GIBS, and
   ; raster-paint there to paint them; once, and again if a round is five minutes overdue (the
@@ -856,7 +863,10 @@ init: |
     (state-set "earth.spin" (state-get "args.spin"))
     (state-set "earth.clouds" (if (= (state-get "args.clouds") "true") "1" "0"))
     (state-set "earth.glow" (if (= (state-get "args.glow") "true") "1" "0"))
-    (state-set "earth.sea" (state-get "args.sea"))
+    ; --sea is a shortcut for --transparency: ocean 0, glass 60, floor 100
+    (set sea (state-get "args.sea"))
+    (state-set "earth.transparency"
+               (if (= sea "ocean") "0" (if (= sea "glass") "60" (if (= sea "floor") "100" (state-get "args.transparency")))))
     (state-set "earth.tiers" (if (= (state-get "args.tiers") "true") "1" "0"))
     (state-set "earth.relief" (state-get "args.relief"))
     (state-set "earth.grid" (if (= (state-get "args.grid") "true") "1" "0"))
@@ -946,7 +956,7 @@ tests:
     (is "earth.clouds" "1")
     (is "earth.glow" "1")
     (is "earth.moon" "1")
-    (is "earth.sea" "ocean")
+    (is "earth.transparency" "0")
     (is "earth.relief" "18")
     (is "earth.grid" "0")
     (is "earth.moon_distance" "true")
@@ -1074,34 +1084,38 @@ tests:
     (defun near (k v tol) (assert (< (math.abs (- (float (state-get k)) v)) tol) (string.join (list k "is" (str (state-get k)) "not" (str v)) " ")))
     (near "animations.look.time" 0.45 1e-9)
     (is "animations.look.playing" "0")
-    (state-set "earth.sea" "floor")
+    (is "fx.sea_ocean" "1")
+    ; the water taken away (100), with the grid: segment 21 + 20
+    (state-set "earth.transparency" "100")
     (state-set "earth.grid" "1")
     (state-set "earth.relief" "20")
     (applied)
     (is "fx.sea_ocean" "0")
     (is "fx.sea_floor" "1")
-    (near "animations.look.time" 1.5 1e-9)
+    (is "fx.sea_glass" "0")
+    (near "animations.look.time" 41.5 1e-9)
     (if (has? "gl.scene")
       (begin (is "graphics.root.children.earth.children.globe.visible" "0")
              (is "graphics.root.children.earth.children.globe_floor.visible" "1"))
       #f)
     (state-set "earth.relief" "99")
     (applied)
-    (near "animations.look.time" (+ 1.0 (/ 39.9 40.0)) 1e-9)
-    (state-set "earth.sea" "ocean")
+    (near "animations.look.time" (+ 41.0 (/ 39.9 40.0)) 1e-9)
+    (state-set "earth.transparency" "0")
     (state-set "earth.grid" "0")
     (state-set "earth.relief" "18")
     (applied)
     (is "fx.sea_ocean" "1")
     (is "fx.sea_floor" "0")
     (near "animations.look.time" 0.45 1e-9)
-    ; glass: the floor, and the see-through water over it where the shaders run
-    (state-set "earth.sea" "glass")
+    ; between: the floor, and over it water as see-through as the slider has it, in twentieths
+    (state-set "earth.transparency" "37")
     (applied)
     (is "fx.sea_ocean" "0")
     (is "fx.sea_floor" "0")
     (is "fx.sea_glass" "1")
-    (state-set "earth.sea" "ocean")
+    (near "animations.look.time" 7.45 1e-9)
+    (state-set "earth.transparency" "0")
     (applied)
     (is "fx.sea_glass" "0")
 
@@ -1652,10 +1666,12 @@ units:
         fmt: "%.0f s"
       - checkbox: Glow
         bind: earth.glow
-      - combo: Sea
-        bind: earth.sea
-        options: [The oceans, "The sea floor, under see-through water", "The sea floor (the water taken away)"]
-        values: [ocean, glass, floor]
+      - slider_float: Water transparency
+        bind: earth.transparency
+        lo: 0
+        hi: 100
+        fmt: "%.0f%%"
+        tooltip: "how far light reaches into the sea: at 0 as in real sea water, where only the shallowest shelves show; the sea floor shows through deeper as it rises; 100 takes the water away"
       - slider_float: Relief shading
         bind: earth.relief
         lo: 0
@@ -1764,20 +1780,54 @@ scene:
         - { node: clouds, key: color, keys: [[0, [1, 0, 1]], [300, [1, 1, 1]]] }
         - { node: clouds_high, key: color, keys: [[0, [1, 0, 1]], [300, [1, 1, 1]]] }
         - { node: clouds_live, key: color, keys: [[0, [1, 0, 1]], [300, [1, 1, 1]]] }
-    # the globe's look, carried by its colour (earth-look seeks it): from 0 to 1 the green, the
-    # relief shading's exaggeration over 40, with the grid off; from 1 to 2 the same with it on
     # the moon's real distance, carried by its colour for the earth's shadow on it (earth-place
     # seeks it each tick): (radii - 50) / 20 its green
     - animation: moon_d
       autoplay: false
       tracks:
         - { node: moon, key: color, keys: [[0, [1, 0, 1]], [1, [1, 1, 1]]] }
+    # the globe's look, carried by its colour (earth-look seeks it), in 42 segments a second long:
+    # segment k is the grid (k / 21, the blue's half) and the water's transparency in twentieths
+    # (k mod 21: the see-through globe's blue, 0.45 of it, over the grid's half), and through each
+    # the green runs 0 to 0.999, the relief shading's exaggeration over 40
     - animation: look
       autoplay: false
       tracks:
-        - { node: globe, key: color, keys: [[0, [1, 0, 0]], [0.999, [1, 0.999, 0]], [1, [1, 0, 1]], [1.999, [1, 0.999, 1]]] }
-        - { node: globe_floor, key: color, keys: [[0, [1, 0, 0]], [0.999, [1, 0.999, 0]], [1, [1, 0, 1]], [1.999, [1, 0.999, 1]]] }
-        - { node: globe_glass, key: color, keys: [[0, [1, 0, 0]], [0.999, [1, 0.999, 0]], [1, [1, 0, 1]], [1.999, [1, 0.999, 1]]] }
+        - node: globe
+          key: color
+          keys: &look_keys [
+            [0, [1, 0, 0]], [0.999, [1, 0.999, 0]], [1, [1, 0, 0]], [1.999, [1, 0.999, 0]], [2, [1, 0, 0]], [2.999, [1, 0.999, 0]],
+            [3, [1, 0, 0]], [3.999, [1, 0.999, 0]], [4, [1, 0, 0]], [4.999, [1, 0.999, 0]], [5, [1, 0, 0]], [5.999, [1, 0.999, 0]],
+            [6, [1, 0, 0]], [6.999, [1, 0.999, 0]], [7, [1, 0, 0]], [7.999, [1, 0.999, 0]], [8, [1, 0, 0]], [8.999, [1, 0.999, 0]],
+            [9, [1, 0, 0]], [9.999, [1, 0.999, 0]], [10, [1, 0, 0]], [10.999, [1, 0.999, 0]], [11, [1, 0, 0]], [11.999, [1, 0.999, 0]],
+            [12, [1, 0, 0]], [12.999, [1, 0.999, 0]], [13, [1, 0, 0]], [13.999, [1, 0.999, 0]], [14, [1, 0, 0]], [14.999, [1, 0.999, 0]],
+            [15, [1, 0, 0]], [15.999, [1, 0.999, 0]], [16, [1, 0, 0]], [16.999, [1, 0.999, 0]], [17, [1, 0, 0]], [17.999, [1, 0.999, 0]],
+            [18, [1, 0, 0]], [18.999, [1, 0.999, 0]], [19, [1, 0, 0]], [19.999, [1, 0.999, 0]], [20, [1, 0, 0]], [20.999, [1, 0.999, 0]],
+            [21, [1, 0, 1]], [21.999, [1, 0.999, 1]], [22, [1, 0, 1]], [22.999, [1, 0.999, 1]], [23, [1, 0, 1]], [23.999, [1, 0.999, 1]],
+            [24, [1, 0, 1]], [24.999, [1, 0.999, 1]], [25, [1, 0, 1]], [25.999, [1, 0.999, 1]], [26, [1, 0, 1]], [26.999, [1, 0.999, 1]],
+            [27, [1, 0, 1]], [27.999, [1, 0.999, 1]], [28, [1, 0, 1]], [28.999, [1, 0.999, 1]], [29, [1, 0, 1]], [29.999, [1, 0.999, 1]],
+            [30, [1, 0, 1]], [30.999, [1, 0.999, 1]], [31, [1, 0, 1]], [31.999, [1, 0.999, 1]], [32, [1, 0, 1]], [32.999, [1, 0.999, 1]],
+            [33, [1, 0, 1]], [33.999, [1, 0.999, 1]], [34, [1, 0, 1]], [34.999, [1, 0.999, 1]], [35, [1, 0, 1]], [35.999, [1, 0.999, 1]],
+            [36, [1, 0, 1]], [36.999, [1, 0.999, 1]], [37, [1, 0, 1]], [37.999, [1, 0.999, 1]], [38, [1, 0, 1]], [38.999, [1, 0.999, 1]],
+            [39, [1, 0, 1]], [39.999, [1, 0.999, 1]], [40, [1, 0, 1]], [40.999, [1, 0.999, 1]], [41, [1, 0, 1]], [41.999, [1, 0.999, 1]]]
+        - { node: globe_floor, key: color, keys: *look_keys }
+        - node: globe_glass
+          key: color
+          keys: [
+            [0, [1, 0, 0.0]], [0.999, [1, 0.999, 0.0]], [1, [1, 0, 0.0225]], [1.999, [1, 0.999, 0.0225]], [2, [1, 0, 0.045]], [2.999, [1, 0.999, 0.045]],
+            [3, [1, 0, 0.0675]], [3.999, [1, 0.999, 0.0675]], [4, [1, 0, 0.09]], [4.999, [1, 0.999, 0.09]], [5, [1, 0, 0.1125]], [5.999, [1, 0.999, 0.1125]],
+            [6, [1, 0, 0.135]], [6.999, [1, 0.999, 0.135]], [7, [1, 0, 0.1575]], [7.999, [1, 0.999, 0.1575]], [8, [1, 0, 0.18]], [8.999, [1, 0.999, 0.18]],
+            [9, [1, 0, 0.2025]], [9.999, [1, 0.999, 0.2025]], [10, [1, 0, 0.225]], [10.999, [1, 0.999, 0.225]], [11, [1, 0, 0.2475]], [11.999, [1, 0.999, 0.2475]],
+            [12, [1, 0, 0.27]], [12.999, [1, 0.999, 0.27]], [13, [1, 0, 0.2925]], [13.999, [1, 0.999, 0.2925]], [14, [1, 0, 0.315]], [14.999, [1, 0.999, 0.315]],
+            [15, [1, 0, 0.3375]], [15.999, [1, 0.999, 0.3375]], [16, [1, 0, 0.36]], [16.999, [1, 0.999, 0.36]], [17, [1, 0, 0.3825]], [17.999, [1, 0.999, 0.3825]],
+            [18, [1, 0, 0.405]], [18.999, [1, 0.999, 0.405]], [19, [1, 0, 0.4275]], [19.999, [1, 0.999, 0.4275]], [20, [1, 0, 0.45]], [20.999, [1, 0.999, 0.45]],
+            [21, [1, 0, 0.5]], [21.999, [1, 0.999, 0.5]], [22, [1, 0, 0.5225]], [22.999, [1, 0.999, 0.5225]], [23, [1, 0, 0.545]], [23.999, [1, 0.999, 0.545]],
+            [24, [1, 0, 0.5675]], [24.999, [1, 0.999, 0.5675]], [25, [1, 0, 0.59]], [25.999, [1, 0.999, 0.59]], [26, [1, 0, 0.6125]], [26.999, [1, 0.999, 0.6125]],
+            [27, [1, 0, 0.635]], [27.999, [1, 0.999, 0.635]], [28, [1, 0, 0.6575]], [28.999, [1, 0.999, 0.6575]], [29, [1, 0, 0.68]], [29.999, [1, 0.999, 0.68]],
+            [30, [1, 0, 0.7025]], [30.999, [1, 0.999, 0.7025]], [31, [1, 0, 0.725]], [31.999, [1, 0.999, 0.725]], [32, [1, 0, 0.7475]], [32.999, [1, 0.999, 0.7475]],
+            [33, [1, 0, 0.77]], [33.999, [1, 0.999, 0.77]], [34, [1, 0, 0.7925]], [34.999, [1, 0.999, 0.7925]], [35, [1, 0, 0.815]], [35.999, [1, 0.999, 0.815]],
+            [36, [1, 0, 0.8375]], [36.999, [1, 0.999, 0.8375]], [37, [1, 0, 0.86]], [37.999, [1, 0.999, 0.86]], [38, [1, 0, 0.8825]], [38.999, [1, 0.999, 0.8825]],
+            [39, [1, 0, 0.905]], [39.999, [1, 0.999, 0.905]], [40, [1, 0, 0.9275]], [40.999, [1, 0.999, 0.9275]], [41, [1, 0, 0.95]], [41.999, [1, 0.999, 0.95]]]
   nodes:
     # the stars, 400 equatorial radii out: past the moon (64 at most) and the system framing (150)
     - node: sky
@@ -1920,9 +1970,11 @@ scene:
     - node: earth
       type: group
       children:
-        # The ground, twice: the oceans (globe) or the sea floor with the water taken away
-        # (globe_floor), whichever the settings show (earth.sea; a shader can't be switched, so the
-        # floor is a second node, its shaders the same splices with E_FLOOR defined).
+        # The ground, three times: the sea opaque, as sea water is (globe); the sea floor with the
+        # water taken away (globe_floor); or the floor under see-through water (globe_glass, below),
+        # whichever the water's transparency shows (earth.transparency, 0, 100 or between; a shader
+        # can't be switched, so each is a node, its shaders the same splices with E_FLOOR and
+        # E_GLASS defined or not).
         - node: globe
           source: { asset: globe }
           casts_shadow: false
@@ -2018,6 +2070,34 @@ scene:
                     float s = 2.0 * b - 1.0;
                     return s >= 0.0 ? 8800.0 * s * s : -11000.0 * s * s;
                   }
+                  // The sun's glint on a wind-roughened sea, as photographs of the earth show it: a
+                  // broad, soft patch round the sun's mirror point, not a pinpoint. Cox and Munk's
+                  // facets (their slopes Gaussian, the variance 0.003 + 0.00512 a m/s of wind, here
+                  // 4), each a mirror with water's Fresnel reflectance (Schlick, 0.02 face on): the
+                  // radiance over the sun's irradiance, L / E = F p / (4 cos(view) cos^4(facet)).
+                  float eGlintCM(vec3 n, vec3 l, vec3 v) {
+                    float nl = dot(n, l), nv = dot(n, v);
+                    if (nl <= 0.0 || nv <= 0.0) return 0.0;
+                    vec3 h = normalize(l + v);
+                    float c = max(dot(n, h), 1e-3), c2 = c * c;
+                    float s2 = 0.0235;
+                    float p = exp(-(1.0 - c2) / (c2 * s2)) / (3.14159265 * s2 * c2 * c2);
+                    float f = 0.02 + 0.98 * pow(1.0 - clamp(dot(h, v), 0.0, 1.0), 5.0);
+                    return f * p / (4.0 * max(nv, 0.05));
+                  }
+                  // The open sea's own colour. The day map is Blue Marble with its bathymetry shaded
+                  // in: pale over the shelves and plateaus, near black over the trenches, which no
+                  // photograph shows. So it is kept only where the water is shallow enough for the
+                  // floor to show from orbit, and from 30 m to 250 m it gives way to one deep navy
+                  // (the day map's own mean over 3 to 5 km of water).
+                  vec3 eSeaColour(vec3 day, float depth) {
+                    return mix(day, vec3(0.03, 0.08, 0.19), smoothstep(30.0, 250.0, depth));
+                  }
+                  // The sky seen in the water at a slant (Schlick's Fresnel), on the day side.
+                  vec3 eSkyInSea(vec3 n, vec3 v, float day) {
+                    float f = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+                    return f * day * 0.45 * vec3(0.55, 0.70, 0.95);
+                  }
               - &globe_fs_impl
                 at: "//VTK::TCoord::Impl"
                 code: |
@@ -2096,37 +2176,34 @@ scene:
                       eCol = mix(eDayMap, eBath, eWater) * (eAmb + eDif * max(dot(eNf, eL), 0.0) * lightColor0)
                            + 0.9 * eSurf.g * (1.0 - eDay) * vec3(1.0, 0.78, 0.52);
                   #ifdef E_GLASS
-                      // the water over it, see-through (--sea glass): its surface the ellipsoid's
-                      // (flat, eN); the deeper the bluer and the less of the floor shows, so the
-                      // shelves and the reefs are clear and the abyss dark; the sun's glint, and the
-                      // sky at a slant (Schlick's Fresnel)
-                      float eDeepW = smoothstep(20.0, 4500.0, eDepth);
-                      vec3 eBody = mix(vec3(0.10, 0.42, 0.50), vec3(0.02, 0.08, 0.24), eDeepW);
-                      float eFresW = 0.02 + 0.98 * pow(1.0 - max(dot(eN, eV), 0.0), 5.0);
-                      vec3 eHalfW = normalize(eL + eV);
-                      float eGlintW = pow(max(dot(eN, eHalfW), 0.0), 160.0) * step(0.0, dot(eN, eL));
-                      vec3 eWaterCol = eBody * (0.10 + 0.90 * max(dot(eN, eL), 0.0)) * lightColor0
-                                     + eFresW * eDay * vec3(0.55, 0.70, 0.95);
-                      float eA = eWater * clamp(max(mix(0.22, 0.80, eDeepW), eFresW), 0.0, 1.0);
-                      eCol = mix(eCol, eWaterCol, eA) + eWater * 0.5 * eGlintW * lightColor0;
+                      // The water over it, as see-through as the controls' Water transparency
+                      // has it (the look's blue: 0.45 of it, over the grid's half). Light reaches
+                      // eReach metres into the water and the floor shows through by
+                      // exp(-depth / eReach): 12 m at 0 (real sea water), 136 m at half, kilometres
+                      // near the top. Over it the water's own colour, the photograph's (the day
+                      // map's), its surface the ellipsoid's (flat, eN); the sun's glint and the sky.
+                      float eClear = clamp((diffuseColor.b - 0.5 * eGridOn) / 0.45, 0.0, 0.999);
+                      float eLightReach = 12.0 / pow(1.0 - eClear, 3.5);
+                      vec3 eWaterCol = eSeaColour(eDayMap, eDepth) * (eAmb + eDif * max(dot(eN, eL), 0.0) * lightColor0);
+                      float eA = eWater * (1.0 - exp(-eDepth / eLightReach));
+                      eCol = mix(eCol, eWaterCol, eA)
+                           + eWater * (2.0 * 3.14159265 * eGlintCM(eN, eL, eV) * lightColor0 + eSkyInSea(eN, eV, eDay));
                   #endif
                   #else
+                      // The sea as photographs of the earth show it (eSeaColour: the day map's
+                      // colour where shallow, one deep navy over the deep), opaque as sea water
+                      // is. Light reaches about 12 m into it, so the floor's relief shades it only over the
+                      // shallowest shelves, by exp(-depth / 12 m), and never over the deep, where
+                      // its 8-bit levels showed as terraces. The sun's glint, broad on the
+                      // wind-roughened sea (eGlintCM), and the sky at a slant.
                       vec3 eNw = normalize(mix(eNl, eN, eWater));   // the water itself is flat
                       float eNL = dot(eNw, eL);
-                      vec3 eH = normalize(eL + eV);
-                      float eGlint = pow(max(dot(eNw, eH), 0.0), specularPower) * eWater * step(0.0, eNL);
-                      // the sea: lighter over the shelves, darker over the deep, and its floor's
-                      // slopes lit or shaded through it, most where it is shallow
-                      float eDeep = smoothstep(120.0, 5500.0, eDepth);
-                      vec3 eSea = mix(vec3(1.10, 1.12, 1.06), vec3(0.82, 0.88, 0.97), eDeep);
-                      float eFloor = clamp(1.0 + (1.6 - 0.9 * eDeep) * (dot(eNs, eL) - dot(eN, eL)), 0.55, 1.6);
-                      vec3 eTint = mix(vec3(1.0), eSea * eFloor, eWater);
-                      // and the sky in it where it is seen at a slant (Schlick's Fresnel), on the
-                      // day side
-                      float eFres = pow(1.0 - max(dot(eN, eV), 0.0), 5.0);
-                      eCol = eDayMap * eTint * (eAmb + eDif * max(eNL, 0.0) * lightColor0)
-                           + vec3(specularColor.r) * eGlint * lightColor0
-                           + eWater * eFres * eDay * 0.45 * vec3(0.55, 0.70, 0.95)
+                      float eSeen = exp(-eDepth / 12.0);
+                      float eFloor = clamp(1.0 + 1.6 * eSeen * (dot(eNs, eL) - dot(eN, eL)), 0.55, 1.6);
+                      vec3 eTint = mix(vec3(1.0), vec3(eFloor), eWater);
+                      vec3 eBase = mix(eDayMap, eSeaColour(eDayMap, eDepth), eWater);
+                      eCol = eBase * eTint * (eAmb + eDif * max(eNL, 0.0) * lightColor0)
+                           + eWater * (2.0 * 3.14159265 * eGlintCM(eN, eL, eV) * lightColor0 + eSkyInSea(eN, eV, eDay))
                            + 0.9 * eSurf.g * (1.0 - eDay) * vec3(1.0, 0.78, 0.52);
                   #endif
                       // The grid of latitude and longitude, its lines a pixel wide at any zoom:
@@ -5194,7 +5271,7 @@ prototypes:
       texture: "cvcpkg://cy-pca/earth-relief-l{lvl}@2026.12.20+cvc.1/share/earth-relief-l{lvl}/{name}.jpg"
       uv: { scale: [1, 0.5], offset: [0, 0.5] }
       opaque: true
-      color: [1, 0.45, 0]
+      color: [1, 0.45, 0.27]   # relief 18; the water 60 percent see-through (0.45 x 0.6)
       ambient: 0.06
       diffuse: 1.0
       specular: 0.55

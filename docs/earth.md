@@ -24,9 +24,9 @@ main screen (the full-window main view behind every window) and in a viewer wind
 | ![](img/earth-sunrise.jpg) | ![](img/earth-eclipse.jpg) | ![](img/earth-system.jpg) |
 | **ari** (FTXUI, no GL): the main window | **ari** (tvision): its window | **Close** (`--framing close`), a satellite's view |
 | ![](img/earth-ari-main-window.jpg) | ![](img/earth-ari-tvision-window.jpg) | ![](img/earth-close.jpg) |
-| **The 2028-12-31 lunar eclipse** (`--framing moon`): the moon in the earth's shadow | **The sea floor** (`--sea floor --grid --no-clouds`): the water taken away | **See-through water** (`--sea glass`): New Zealand's shelves and trenches |
+| **The 2028-12-31 lunar eclipse** (`--framing moon`): the moon in the earth's shadow | **The sea floor** (`--transparency 100 --grid --no-clouds`): the water taken away | **See-through water** (`--transparency 60`): New Zealand's shelves pale through it |
 | ![](img/earth-lunar-eclipse.jpg) | ![](img/earth-sea-floor.jpg) | ![](img/earth-sea-glass.jpg) |
-| **Zoomed** (`--framing zoom --place -40,172 --altitude 2500`): New Zealand, its shelves and the trenches to its north-east | **Japan** (`--place 37,142 --altitude 2500`): its relief and the Japan Trench | **The same view before ETOPO**: the GEBCO bump map's steps |
+| **Zoomed** (`--framing zoom --place -40,172 --altitude 2500`): New Zealand, the sea as photographs show it, its shelves pale and the sun's glint | **Japan, the water taken away** (`--place 37,142 --altitude 2500 --transparency 100`): its relief and the Japan Trench | **The same view before ETOPO**: the GEBCO bump map's steps |
 | ![](img/earth-zoom.jpg) | ![](img/earth-zoom-japan.jpg) | ![](img/earth-zoom-before.jpg) |
 
 | | |
@@ -87,7 +87,8 @@ Given on the command line (or a `load:`'s `argv:`), and live afterwards under `e
 | `--tiers`, `--no-tiers` | level of detail: the relief tiers, finer tiles of the ground low over it, fetched from cvcpkg the first time the view wants them, where the host's network reaches `https://cvcpkg.org`: the ground's, the sea floor's or the see-through sea's, as `--sea` has it | on |
 | `--live-clouds`, `--no-live-clouds` | today's clouds from NASA GIBS, where the host's network reaches `https://gibs.earthdata.nasa.gov` (and has `raster-paint`, after libcvc 4.0.21); else the packaged days | on |
 | `--glow`, `--no-glow` | the atmosphere's glow | on |
-| `--sea S` | `ocean`, the water's surface; `glass`, the sea floor at its depth under a see-through water surface, clear over the shelves and dark over the deep, with the sun's glint and the sky at a slant; or `floor`, the water taken away: the sea floor at its depth, coloured by it (teal shelves, blue slopes, the abyssal plains deep blue, the trenches violet) | `ocean` |
+| `--transparency P` | the water's transparency, percent (the controls' *Water transparency*): 0 is real sea water, opaque, as photographs of the earth show it, with only the shallowest shelves pale through it; as it rises the sea floor shows through deeper (light reaches 12 m at 0, about 136 m at 50, kilometres past 80); 100 takes the water away: the floor at its depth, coloured by it (teal shelves, blue slopes, the abyssal plains deep blue, the trenches violet) | 0 |
+| `--sea S` | a shortcut for `--transparency`: `ocean` 0, `glass` 60, `floor` 100 | none |
 | `--relief X` | how many times the shading exaggerates the land's relief (the sea floor's a third of it; 0 shades it flat). The ground's shape is true scale either way | 18 |
 | `--grid`, `--no-grid` | lines of latitude and longitude: every 30° from afar, then 10, 5, 1 and 0.5 as the camera comes closer, a pixel wide; the equator and the prime meridian stronger | off |
 | `--moon`, `--no-moon` | the moon | on |
@@ -226,15 +227,24 @@ granted by a shell or a host that wants to let it ask).
     true scale (Everest is 0.14% of the radius), with the sea's surface over the water. The mesh
     has a point every 2°, so the shape is the broad one; the detail is the bump map's (and nearer
     the ground, #7's tiers).
-  - **The sea floor** (`--sea floor`) is the same globe a second time (`globe_floor`, shown in
-    the first one's place): the same splices with `E_FLOOR` defined, so the vertex shader puts the
-    floor at its depth and the fragment shader colours it by its depth, the water taken away.
-  - **See-through water** (`--sea glass`) is the floor a third time (`globe_glass`, with `E_GLASS`
-    too), its fragment shader laying the water over it: the water's surface is the ellipsoid's,
-    and the deeper it is the bluer and the less of the floor shows, so the shelves and the reefs
-    are clear and the abyss dark; the sun's glint and the sky at a slant (Fresnel) on top. In the
+  - **The sea**, at the default transparency of 0, is opaque, as sea water is. Its colour is the
+    day map's where the water is shallow enough for the floor to show from orbit, and from 30 m
+    to 250 m it gives way to one deep navy: the day map is Blue Marble with its bathymetry shaded
+    in, pale over plateaus kilometres down and near black over the trenches, which no photograph
+    shows. The floor's relief shades it only over the shallowest shelves (light reaches about
+    12 m). The sun's glint is a wind-roughened sea's (Cox and Munk's facets, 4 m/s of wind, with
+    water's Fresnel reflectance): a broad, soft patch round the sun's mirror point. The sky shows
+    in it at a slant (Fresnel).
+  - **The sea floor** (`--transparency 100`) is the same globe a second time (`globe_floor`, shown
+    in the first one's place): the same splices with `E_FLOOR` defined, so the vertex shader puts
+    the floor at its depth and the fragment shader colours it by its depth, the water taken away.
+  - **See-through water** (`--transparency` between) is the floor a third time (`globe_glass`,
+    with `E_GLASS` too), its fragment shader laying the water over it: the water's surface is the
+    ellipsoid's, and the floor shows through by exp(-depth / reach), where the reach is 12 m /
+    (1 - t)^3.5 at transparency t; over it the sea's own colour, the glint and the sky. In the
     floor's own shader, it has the floor's own coastline (each relief tier's, too) and nothing to
-    fight in depth.
+    fight in depth. The transparency reaches its shader in the look's colour (the look animation's
+    segments, in twentieths).
   - **The ground is a little further in depth** than its place (5e-4 of the clip range in its
     vertex shader), so the low clouds 2.5 km up win the depth test where its triangles stand
     steep to the view, near the limb and the poles.
@@ -270,9 +280,11 @@ granted by a shell or a host that wants to let it ask).
     `cvcpkg://cy-pca/earth-relief-l<N>@<version>/...` files of its nodes); the coarser rung
     draws meanwhile. Far off, as every framing but `close` and `zoom` is, nothing is fetched.
   - The tiers are on by default where the host's network reaches cvcpkg.org (`bin/earth` and the
-    web page allow it). There are three sets of ladders, one for each `--sea`: `tiers` (the ocean's
-    tiles), `tiers_floor` (the sea floor's, `E_FLOOR`) and `tiers_glass` (the floor under
-    see-through water, `E_GLASS`), written by `tools/make_tiles.py nodes [--suffix _floor|_glass]`;
+    web page allow it). There are three sets of ladders, one for each of the sea's three ways (by
+    the transparency: 0, between, 100): `tiers` (the ocean's tiles), `tiers_floor` (the sea floor's,
+    `E_FLOOR`) and `tiers_glass` (the floor under see-through water, `E_GLASS`, at 60: a tile, made
+    as the view wants it, can't follow the look), written by
+    `tools/make_tiles.py nodes [--suffix _floor|_glass]`;
     the one for the sea shown has a count of 1, the others 0. Without the network or with
     `--no-tiers` every count is 0, so nothing is fetched and the atlas draws.
   - A tile's look is the default's (relief 18, no grid): the look rides an animation of the
