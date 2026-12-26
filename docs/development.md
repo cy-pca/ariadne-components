@@ -22,6 +22,14 @@ It checks today's clouds too:
   without `raster-paint` all leave the packaged days, and the last four ask GIBS nothing.
 - GIBS itself, when it can be reached; skipped when not, or with `EARTH_TEST_GIBS=0`.
 
+And the relief tiers, from a stand-in for the cvcpkg registry on 127.0.0.1
+(`tests/registry_standin.py`, the data store sent to it with `CVCPKG_URL`), whose packages are cut
+from the committed atlas with each tier's day map tinted (`tests/tier_tint.py` measures the tints):
+- far off nothing is asked of it; zoomed, the ground is drawn from the tiers' tiles; 300 km up,
+  tier 3's are under the camera; in both mappers;
+- `--no-tiers`, a network that doesn't reach cvcpkg.org and a registry without the packages leave
+  the atlas, and the first two ask it nothing.
+
 `tests/web.sh` does the same for the web page, zoomed too, in headless Chromium (Playwright's,
 from cvcpkg). CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs it on the
 packaged hosts from

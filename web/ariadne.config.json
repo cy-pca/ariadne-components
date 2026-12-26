@@ -5,6 +5,8 @@
   "flags": [
     "--net-allow",
     "https://gibs.earthdata.nasa.gov",
+    "--net-allow",
+    "https://cvcpkg.org",
     "--component-path",
     "../../cvc"
   ],

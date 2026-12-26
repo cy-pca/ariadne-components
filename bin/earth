@@ -12,9 +12,10 @@
 #
 # Other options go to the host before the document (--fps 30, --no-mouse, --graphics color...).
 # Options after -- go to the globe (`earth -- --spin 240 --framing right`; `earth -- --help` lists
-# them). The host may reach NASA GIBS (--net-allow https://gibs.earthdata.nasa.gov) and nothing
-# else, for today's clouds; --offline gives it no network, and the earth draws the packaged days,
-# as it does when GIBS can't be reached.
+# them). The host may reach NASA GIBS (--net-allow https://gibs.earthdata.nasa.gov), for today's
+# clouds, and the cvcpkg registry (https://cvcpkg.org), for the relief tiers' packages, and nothing
+# else; --offline gives it no network, and the earth draws the packaged days and the atlas alone,
+# as it does when they can't be reached.
 #
 # The documents are in <prefix>/share/ariadne-components, where <prefix> is this script's
 # directory's parent, so the same script works from an install and from a checkout (whose
@@ -31,7 +32,8 @@ usage: $me [--terminal] [--backend ftxui|tvision] [--shell] [--offline] [host fl
   --terminal       run in the terminal even where there is a display
   --backend NAME   the terminal backend: ftxui (default) or tvision; implies --terminal
   --shell          run the Ariadne shell on the catalog, with the earth open in it
-  --offline        no network: the packaged clouds, not today's from NASA GIBS
+  --offline        no network: the packaged clouds, not today's from NASA GIBS, and
+                   no relief tiers from cvcpkg.org
   --dry-run        print the host command instead of running it
   -h, --help       this help
 
@@ -139,8 +141,8 @@ fi
 set -- run
 [ -n "$mode" ] && set -- "$@" "$mode"
 [ "$backend" = tvision ] && set -- "$@" --backend tvision
-# today's clouds (components/earth_view.ari): GIBS, and no other origin
-[ -n "$offline" ] || set -- "$@" --net-allow https://gibs.earthdata.nasa.gov
+# today's clouds and the relief tiers (components/earth_view.ari): GIBS and cvcpkg.org, no other
+[ -n "$offline" ] || set -- "$@" --net-allow https://gibs.earthdata.nasa.gov --net-allow https://cvcpkg.org
 eval "set -- \"\$@\" $host_args"
 if [ -n "$shell" ]; then
   # libcvc's shell, beside the host; it opens the catalog's earth (components/earth_view.ari)

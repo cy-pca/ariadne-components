@@ -8,8 +8,9 @@ rem console, `arigl run --terminal` (the scene drawn behind the widgets) where a
 rem installed, else `ari run` (no GL: the globe pre-rendered for the hour). The console is
 rem picked by --terminal or --backend, or in an SSH session. --shell runs libcvc's Ariadne shell
 rem on apps\catalog.json instead, with the earth open in it. The host may reach NASA GIBS
-rem (--net-allow https://gibs.earthdata.nasa.gov) and nothing else, for today's clouds; --offline
-rem gives it no network, and the earth draws the packaged days, as when GIBS can't be reached.
+rem (--net-allow https://gibs.earthdata.nasa.gov), for today's clouds, and the cvcpkg registry
+rem (https://cvcpkg.org), for the relief tiers, and nothing else; --offline gives it no network, and
+rem the earth draws the packaged days and the atlas alone, as when they can't be reached.
 rem
 rem Other options go to the host before the document; options after -- go to the globe
 rem (`earth -- --framing sunrise`; `earth -- --help` lists them). The documents are in
@@ -114,8 +115,8 @@ if defined TERMINAL (
 
 set CMDLINE="%HOST%" run%MODE%
 if /i "%BACKEND%"=="tvision" set CMDLINE=%CMDLINE% --backend tvision
-rem today's clouds (components\earth_view.ari): GIBS, and no other origin
-if not defined OFFLINE set CMDLINE=%CMDLINE% --net-allow https://gibs.earthdata.nasa.gov
+rem today's clouds and the relief tiers (components\earth_view.ari): GIBS and cvcpkg.org, no other
+if not defined OFFLINE set CMDLINE=%CMDLINE% --net-allow https://gibs.earthdata.nasa.gov --net-allow https://cvcpkg.org
 set CMDLINE=%CMDLINE%%HOSTARGS%
 if defined WANTSHELL goto shell
 set CMDLINE=%CMDLINE% "%SHARE%\apps\earth\main.ari"%DOCARGS%
@@ -143,7 +144,8 @@ echo.
 echo   --terminal       run in the console even on the desktop
 echo   --backend NAME   the console backend: ftxui (default) or tvision; implies --terminal
 echo   --shell          run the Ariadne shell on the catalog, with the earth open in it
-echo   --offline        no network: the packaged clouds, not today's from NASA GIBS
+echo   --offline        no network: the packaged clouds, not today's from NASA GIBS, and
+echo                    no relief tiers from cvcpkg.org
 echo   --dry-run        print the host command instead of running it
 echo   -h, --help       this help
 echo.
