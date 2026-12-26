@@ -76,7 +76,8 @@ From a checkout, load `components/earth_view.ari` by its relative path instead.
 ## Options
 
 Given on the command line (or a `load:`'s `argv:`), and live afterwards under `earth.*` (its
-*Earth controls* window, its settings page, or a program's `state-set`):
+*Earth controls* window, from its Earth menu's *Settings* (in the Ariadne shell, *Apps > Earth >
+Settings*), its settings page, or a program's `state-set`):
 
 | Option | What | Default |
 |---|---|---|

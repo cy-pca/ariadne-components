@@ -15,7 +15,7 @@
 #
 # How: a mounts: slot with one entry, written by init:, so the entry carries this document's argv;
 # front: names the application in the main view, and the entry's view: main puts it there as it
-# opens. Its windows (Earth controls) are in the Windows menu. On a host with no scene the main
+# opens. Its controls are in its Earth menu (Earth > Settings). On a host with no scene the main
 # window shows the globe's current frame, a picture, instead.
 
 meta:
