@@ -159,6 +159,7 @@ state:
   fx.shaders: "0"                   # 1 where the document's shaders run (the shadow, the halo)
   fx.moon_d: "0.5"                  # the moon's real distance, (earth radii - 50) / 20: the shadow's
   fx.applied: ""                    # the settings last applied, as one string
+  fx.look_nudge: "0"                # 1 puts the look a hair (1e-7 s) on, so it's applied again
   fx.camera: ""                     # the camera pose last applied
   fx.zoom_d: "-1"                   # the main camera's orbit distance as the zoom last wrote it
   fx.zoom_goal: "0"                 # the height the wheel's notches ask for, earth radii
@@ -525,8 +526,7 @@ functions: |
     (state-set "fx.sea_floor" (if (= sea "floor") "1" "0"))
     (state-set "fx.sea_glass" (if (= sea "glass") "1" "0"))
     ; the relief tiers: the ocean's, the sea floor's or the see-through sea's (their tiles wear
-    ; the shaders of the ground they stand for; the see-through sea's at 60, since a tile, made as
-    ; the view wants it, can't follow the look)
+    ; the shaders of the ground they stand for, and the look as the globe does)
     (set due (earth-tiers-due))
     (state-set "fx.tiers" (if (and due (= sea "ocean")) "1" "0"))
     (state-set "fx.tiers_floor" (if (and due (= sea "floor")) "1" "0"))
@@ -541,13 +541,15 @@ functions: |
          (net-allowed? "https://cvcpkg.org/v1/packages/earth-relief-l1/latest")))
   ; The globe's look, which its shaders read from its colour (they get no uniforms of their
   ; own): a paused animation, `look`, whose time sets the colour's green to the relief shading's
-  ; exaggeration over 40 and its blue to the grid and, on the see-through globe, the water's
-  ; transparency (its segments: the animation's comment).
+  ; exaggeration over 40 and its blue to the grid and, on the see-through globe and tiles, the
+  ; water's transparency (its segments: the animation's comment). The relief tiers' tiles take it
+  ; too; fx.look_nudge puts it a hair on (earth-low), well inside the segment.
   (defun earth-look ()
     (set relief (math.clamp (num "earth.relief" 18.0) 0.0 39.9))
     (set k (+ (earth-water-level) (if (= (state-get "earth.grid") "1") 21 0)))
+    (set nudge (if (= (state-get "fx.look_nudge") "1") 1e-7 0.0))
     (state-set "animations.look.playing" "0")
-    (state-set "animations.look.time" (str (+ k (/ relief 40.0)))))
+    (state-set "animations.look.time" (str (+ (+ k (/ relief 40.0)) nudge))))
   ; The water's transparency (earth.transparency, percent) in twentieths, 0 to 20.
   (defun earth-water-level ()
     (int (+ (/ (math.clamp (num "earth.transparency" 0.0) 0.0 100.0) 5.0) 0.5)))
@@ -839,7 +841,15 @@ functions: |
     (earth-clip "main" gap)
     (earth-clip "terminal" gap)
     (state-set "fx.clouds_thin" (str (math.clamp (/ (- alt 0.03) 0.3) 0.3 1.0)))
-    (earth-cloud-opacity))
+    (earth-cloud-opacity)
+    ; While the relief tiers are on, the look again, a hair on or back: libcvc applies a paused
+    ; animation only when its time changes, so the tiles LOD has made since (which start in their
+    ; prototype's colour) take it now.
+    (if (or (= (state-get "fx.tiers") "1") (= (state-get "fx.tiers_floor") "1") (= (state-get "fx.tiers_glass") "1"))
+      (begin
+        (state-set "fx.look_nudge" (if (= (state-get "fx.look_nudge") "1") "0" "1"))
+        (earth-look))
+      #f))
   (defun earth-camera ()
     (set sun (float (state-get "earth.sun")))
     (set framing (state-get "earth.framing"))
@@ -1118,6 +1128,20 @@ tests:
     (state-set "earth.transparency" "0")
     (applied)
     (is "fx.sea_glass" "0")
+
+  # The relief tiers' tiles take the look as the globe does: while the tiers are on, earth-low
+  # applies it again a hair on or back (fx.look_nudge), since libcvc applies a paused animation
+  # only when its time changes and a tile LOD makes later starts in its prototype's colour.
+  the_look_is_nudged_for_the_tiles: |
+    (defun near (want)
+      (set got (float (state-get "animations.look.time")))
+      (assert (< (math.abs (- got want)) 1e-12) (string.join (list "the look's time is" (str got) "not" (str want)) " ")))
+    (state-set "fx.look_nudge" "1")
+    (earth-look)
+    (near (+ 0.45 1e-7))
+    (state-set "fx.look_nudge" "0")
+    (earth-look)
+    (near 0.45)
 
   the_weathers_speed: |
     (defun ticks (n) (set g (+ (int (state-get "earth.ticks")) n)) (while (< (int (state-get "earth.ticks")) g) (sleep 0.05)))
@@ -1825,7 +1849,7 @@ scene:
         - { node: globe_floor, key: color, keys: *look_keys }
         - node: globe_glass
           key: color
-          keys: [
+          keys: &look_glass_keys [
             [0, [1, 0, 0.0]], [0.999, [1, 0.999, 0.0]], [1, [1, 0, 0.0225]], [1.999, [1, 0.999, 0.0225]], [2, [1, 0, 0.045]], [2.999, [1, 0.999, 0.045]],
             [3, [1, 0, 0.0675]], [3.999, [1, 0.999, 0.0675]], [4, [1, 0, 0.09]], [4.999, [1, 0.999, 0.09]], [5, [1, 0, 0.1125]], [5.999, [1, 0.999, 0.1125]],
             [6, [1, 0, 0.135]], [6.999, [1, 0.999, 0.135]], [7, [1, 0, 0.1575]], [7.999, [1, 0.999, 0.1575]], [8, [1, 0, 0.18]], [8.999, [1, 0.999, 0.18]],
@@ -1840,6 +1864,16 @@ scene:
             [33, [1, 0, 0.77]], [33.999, [1, 0.999, 0.77]], [34, [1, 0, 0.7925]], [34.999, [1, 0.999, 0.7925]], [35, [1, 0, 0.815]], [35.999, [1, 0.999, 0.815]],
             [36, [1, 0, 0.8375]], [36.999, [1, 0.999, 0.8375]], [37, [1, 0, 0.86]], [37.999, [1, 0.999, 0.86]], [38, [1, 0, 0.8825]], [38.999, [1, 0.999, 0.8825]],
             [39, [1, 0, 0.905]], [39.999, [1, 0.999, 0.905]], [40, [1, 0, 0.9275]], [40.999, [1, 0.999, 0.9275]], [41, [1, 0, 0.95]], [41.999, [1, 0.999, 0.95]]]
+        # the relief tiers' tiles, every node with these ids (tier 1's and 2's t, tier 3's q0 .. q3,
+        # and the tier 1 ladders' q0 .. q3 groups, whose colour draws nothing): the see-through
+        # globe's keys, which the ocean's and the floor's tiles read as the globe's (the green, and
+        # the blue's half for the grid). A tile LOD makes later takes the look when it's next
+        # applied, which a paused animation is only when its time changes: earth-low nudges it.
+        - { node: t, key: color, keys: *look_glass_keys }
+        - { node: q0, key: color, keys: *look_glass_keys }
+        - { node: q1, key: color, keys: *look_glass_keys }
+        - { node: q2, key: color, keys: *look_glass_keys }
+        - { node: q3, key: color, keys: *look_glass_keys }
   nodes:
     # the stars, 400 equatorial radii out: past the moon (64 at most) and the system framing (150)
     - node: sky
@@ -2027,6 +2061,9 @@ scene:
                 code: |
                   //VTK::Normal::Dec
                   uniform sampler2D actortexture;
+                  #ifdef E_TILE
+                  out vec3 eTileUp;   // a tile's point's direction: its geodetic latitude and longitude
+                  #endif
                   float eElevV(float b) {
                     float s = 2.0 * b - 1.0;
                     return s >= 0.0 ? 8800.0 * s * s : -11000.0 * s * s;
@@ -2054,6 +2091,7 @@ scene:
                       // the atlas's smoothed ones) does not stand up through the tile.
                       float eRr = length(vertexMC.xyz);
                       eUp = vertexMC.xyz / eRr;
+                      eTileUp = eUp;
                       float eNe = inversesqrt(1.0 - 0.00669438 * eUp.z * eUp.z);
                       eBase = eNe * vec3(eUp.x, eUp.y, 0.99330562 * eUp.z) + eUp * (0.25 * (eRr - 1.0));
                   #endif
@@ -2076,6 +2114,9 @@ scene:
                 at: "//VTK::Normal::Dec"
                 code: |
                   //VTK::Normal::Dec
+                  #ifdef E_TILE
+                  in vec3 eTileUp;
+                  #endif
                   // the elevation channel back to metres: signed, square-root companded, land to
                   // 8800 m and the sea floor to 11000 (tools/make_textures.py, encode_elevation)
                   float eElev(float b) {
@@ -2229,10 +2270,22 @@ scene:
                       // The grid of latitude and longitude, its lines a pixel wide at any zoom:
                       // every 30 degrees from afar, then 10, 5, 1 and 0.5 as they would come
                       // closer than 48 pixels apart; the equator and the prime meridian stronger.
+                  #ifdef E_TILE
+                      // a tile's texture coordinates are its picture's: its latitude and longitude
+                      // are its points' directions' (geodetic, as its patch is laid), in the earth's frame
+                      vec3 eTu = normalize(eTileUp);
+                      float eLat = degrees(asin(clamp(eTu.z, -1.0, 1.0)));
+                      float eLon = degrees(atan(eTu.y, eTu.x));
+                      vec2 eDl = vec2(dFdx(eLon), dFdy(eLon));
+                      eDl -= 360.0 * floor(eDl / 360.0 + 0.5);   // across the antimeridian
+                      float eDLat = max(abs(dFdx(eLat)) + abs(dFdy(eLat)), 1e-7);   // degrees a pixel
+                      float eDLon = max(abs(eDl.x) + abs(eDl.y), 1e-7);
+                  #else
                       float eLat = 90.0 - 360.0 * tcoordVCVSOutput.y;
                       float eLon = 360.0 * tcoordVCVSOutput.x - 180.0;
                       float eDLat = max(360.0 * 0.5 * (abs(eDx.y) + abs(eDy.y)) * 2.0, 1e-7);   // degrees a pixel
                       float eDLon = max(360.0 * (abs(eDx.x) + abs(eDy.x)), 1e-7);
+                  #endif
                       float eSp = 30.0;
                       if (48.0 * eDLat < 10.0) eSp = 10.0;
                       if (48.0 * eDLat < 5.0) eSp = 5.0;
@@ -4035,7 +4088,8 @@ scene:
                       - { node: t, use: tier_tile_floor, transform: { rotation: [170.99283, 20.70481, -24.14867] }, args: { lvl: "1", name: r3c7 } }
                   - { error_m: 0.003068, nodes: [{ node: none, type: group }] }
             # tiers_floor: end
-        # ... and the see-through sea's (--sea glass): tier_tile_glass (fx.tiers_glass).
+        # ... and the see-through sea's (the transparency between 0 and 100): tier_tile_glass
+        # (fx.tiers_glass), as see-through as the look has it.
         - node: tiers_glass
           type: group
           repeat: fx.tiers_glass
@@ -5197,8 +5251,10 @@ scene:
 # The relief tiers' tiles and ladders (the scene's tiers node; tools/make_tiles.py cuts the tiles and
 # writes the tier 1 ladders). A tile is its tier's package's patch and picture, laid out as the
 # atlas is and worn as the globe wears the atlas, with the globe's shaders and E_TILE (its patch
-# onto the ellipsoid, in the vertex shader). Its look is the default's (relief 18, no grid), since a
-# tile can't follow the look's animation. The packages are pinned: a newer cut is a new version here.
+# onto the ellipsoid, in the vertex shader). Its look is the globe's: the look animation has tracks for
+# the tiles' ids, and earth-low applies it again for the tiles LOD makes after it was last moved;
+# their colour here is only what a tile wears till then. The packages are pinned: a newer cut is a
+# new version here.
 prototypes:
   tier_tile:
     args: { lvl: "1", name: r0c0 }
@@ -5208,7 +5264,7 @@ prototypes:
       texture: "cvcpkg://cy-pca/earth-relief-l{lvl}@2026.12.20+cvc.1/share/earth-relief-l{lvl}/{name}.jpg"
       uv: { scale: [1, 0.5], offset: [0, 0.5] }
       opaque: true
-      color: [1, 0.45, 0]      # the look's default: relief 18 (0.45 of 40), no grid
+      color: [1, 0.45, 0]      # the look's default, till the look reaches it: relief 18 (0.45 of 40), no grid
       ambient: 0.06
       diffuse: 1.0
       specular: 0.55
@@ -5291,7 +5347,7 @@ prototypes:
       texture: "cvcpkg://cy-pca/earth-relief-l{lvl}@2026.12.20+cvc.1/share/earth-relief-l{lvl}/{name}.jpg"
       uv: { scale: [1, 0.5], offset: [0, 0.5] }
       opaque: true
-      color: [1, 0.45, 0.27]   # relief 18; the water 60 percent see-through (0.45 x 0.6)
+      color: [1, 0.45, 0.27]   # till the look reaches it: relief 18; the water 60 percent see-through (0.45 x 0.6)
       ambient: 0.06
       diffuse: 1.0
       specular: 0.55
