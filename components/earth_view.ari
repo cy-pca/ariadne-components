@@ -811,12 +811,34 @@ functions: |
           (begin
             (state-set "fx.drag" drag)
             (state-set "viewers.main.camera.settings.mouse_sensitivity" drag))))))
+  ; The camera's height as the controls show it (earth.camera_height): to a tenth of a km below
+  ; 100 km, else in whole km, grouped by thousands. It is orbit-height's: over the WGS 84
+  ; ellipsoid (sea level, not the ground's relief), on the line from the earth's centre to the eye,
+  ; within 6 parts in a million of the height along the plumb line. earth.camera_altitude_km keeps
+  ; every digit, for the program and its tests; shown so, its last ones ran on even with the camera
+  ; still, as the season's tilt (earth-place) leans the ellipsoid under it.
+  (defun earth-height-text (km)
+    (set sign (if (< km 0.0) "-" ""))
+    (set tenths (int (math.round (* (math.abs km) 10.0))))
+    (if (< tenths 1000)
+      (string.join (list (if (> tenths 0) sign "") (str (int (/ tenths 10))) "."
+                         (str (- tenths (* 10 (int (/ tenths 10))))) " km") "")
+      (begin
+        (set n (int (math.round (math.abs km))))
+        (set s "")
+        (while (>= n 1000)
+          (set r (- n (* 1000 (int (/ n 1000)))))
+          (set s (string.join (list "," (if (< r 10) "00" (if (< r 100) "0" "")) (str r) s) ""))
+          (set n (int (/ n 1000))))
+        (string.join (list sign (str n) s " km") ""))))
   ; Low over the ground, every sixth tick: the camera's height (from the main view's orbit keys,
   ; wherever the framing or the mouse put it) sets the clipping range (earth-clip), and the cloud
   ; layers thin out, the 2002 map's clouds being too coarse to look at from there.
   (defun earth-low (fr)
     (set alt (orbit-height fr (num "viewers.main.camera.orbit.distance" 3.45)))
     (state-set "earth.camera_altitude_km" (str (* alt 6378.137)))
+    (set height (earth-height-text (* alt 6378.137)))
+    (if (= (state-get "earth.camera_height") height) #f (state-set "earth.camera_height" height))
     (earth-clip "main" alt)
     (earth-clip "terminal" alt)
     (state-set "fx.clouds_thin" (str (math.clamp (/ (- alt 0.03) 0.3) 0.3 1.0)))
@@ -1551,6 +1573,50 @@ tests:
     (state-set "tree.earth_controls.open" "0")
     (ticks 2)
 
+  # The controls' Camera height: a tenth of a km low down, whole km higher up, and no float's tail.
+  the_camera_height_as_shown: |
+    (defun is (km want) (assert (= (earth-height-text km) want) (string.join (list (str km) "shows" (earth-height-text km) "not" want) " ")))
+    (is 2.0 "2.0 km")
+    (is 12.34 "12.3 km")
+    (is 99.94 "99.9 km")
+    (is 99.96 "100 km")
+    (is 1000.4 "1,000 km")
+    (is 6727.084922362683 "6,727 km")
+    (is 15627.403759695242 "15,627 km")
+    (is 384400.5 "384,401 km")
+    (is 1002003.0 "1,002,003 km")
+    (is -0.04 "0.0 km")
+    (is -12.34 "-12.3 km")
+
+  # ... which holds while the camera does (the height itself runs on in its last digits as the
+  # ellipsoid leans with the season, the clock running), and follows the wheel.
+  the_camera_height_shown_holds_still: |
+    (defun ticks (n) (set g (+ (int (state-get "earth.ticks")) n)) (while (< (int (state-get "earth.ticks")) g) (sleep 0.05)))
+    (defun posed () (while (not (= (state-get "fx.camera") (earth-camera-signature))) (sleep 0.05)) (ticks 3))
+    (defun f (k) (float (state-get k)))
+    (defun agrees () (= (state-get "earth.camera_height") (earth-height-text (f "earth.camera_altitude_km"))))
+    (state-set "earth.framing" "center")
+    (state-set "fx.camera" "")
+    (posed)
+    (ticks 7)
+    (assert (agrees) (string.join (list "shown" (state-get "earth.camera_height") "for" (state-get "earth.camera_altitude_km")) " "))
+    (set shown (state-get "earth.camera_height"))
+    (ticks 13)
+    (assert (= (state-get "earth.camera_height") shown) (string.join (list shown "then" (state-get "earth.camera_height")) " "))
+    (set h0 (f "fx.zoom_goal"))
+    (set n 0)
+    (while (and (< n 5) (> (f "fx.zoom_goal") (* 0.95 h0)))
+      (state-set "viewers.main.camera.orbit.distance" (str (* 0.9 (f "viewers.main.camera.orbit.distance"))))
+      (ticks 2)
+      (set n (+ n 1)))
+    (set n 0)
+    (while (and (< n 60) (= (state-get "earth.camera_height") shown)) (sleep 0.05) (set n (+ n 1)))
+    (ticks 7)
+    (assert (not (= (state-get "earth.camera_height") shown)) (string.join (list "the wheel left it at" shown) " "))
+    (assert (agrees) (string.join (list "shown" (state-get "earth.camera_height") "for" (state-get "earth.camera_altitude_km")) " "))
+    (state-set "fx.camera" "")
+    (posed)
+
   # Today's clouds (live.program). Where this host can't paint them (no raster-paint, no shaders)
   # or its network doesn't reach GIBS (tests/run.sh allows http://127.0.0.1:9 alone), GIBS is never
   # asked and the packaged days stay. Against GIBS's stand-in (tests/gibs_standin.py, which
@@ -1676,8 +1742,9 @@ units:
         hi: 5000
         fmt: "%.0f km"
         tooltip: "the zoom framing's height over its place (--place LAT,LON, else the point facing you)"
-      - text: Camera height (km)
-        bind: earth.camera_altitude_km
+      - text: Camera height
+        bind: earth.camera_height
+        tooltip: "over sea level (the WGS 84 ellipsoid) below the eye, toward the earth's centre; not over the hills and mountains"
       - text: Shown (UTC seconds)
         bind: earth.t_sim
 

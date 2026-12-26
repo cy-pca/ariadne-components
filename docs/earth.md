@@ -116,7 +116,9 @@ python3 tools/eclipses.py 2027 2031      # the eclipses by this ephemeris, solar
 
 **The zoom.** The mouse wheel's zoom is logarithmic over the ground: each notch takes a tenth off the camera's
 height above the ellipsoid, wherever the orbit's centre is, and the drag turns the view by less the
-lower the camera is, so the ground under the mouse keeps pace.
+lower the camera is, so the ground under the mouse keeps pace. The controls' *Camera height* is
+that height: over the WGS 84 ellipsoid (sea level, not the hills and mountains), on the line from
+the earth's centre to the eye, to a tenth of a km below 100 km and in whole km above.
 
 **The relief tiers.** Low over the ground the atlas's 20 km texels give way to finer tiles of
 the ground, fetched as the view wants them (needs libcvc 4.0.22's `lod: { rungs }` ladders and
