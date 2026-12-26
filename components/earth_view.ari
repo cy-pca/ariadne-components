@@ -717,16 +717,20 @@ functions: |
     (state-set (string.join (list "viewers." view ".camera.orbit.distance") "")
                (str (* far alt (float (state-get "earth.size")))))
     (earth-clip view alt))
-  ; The clipping range, low over the ground: the one the view fits to the scene's bounds (the
-  ; sky's 40 units) starts nearer than the ground, and cuts it away. Fitted again higher up.
+  ; The clipping range, the component's at every height: from 0.3 of the camera's height over
+  ; the ground or the moon, the nearer (nothing of them is nearer than that) to past the sky (its 400 units,
+  ; from anywhere a framing puts the camera). The one the view fits to the scene's bounds starts
+  ; nearer than the ground low over it, and cut it away; and from an earth radius or so up its near
+  ; plane fell inside the globe, which cut a hole in the near side and showed the far side from
+  ; within.
   (defun earth-clip (view alt)
     (set cam (string.join (list "viewers." view ".camera.settings.") ""))
-    (set low (< alt 1.0))
-    (set near (if low (str (* (math.max 0.0001 (* 0.3 alt)) (float (state-get "earth.size")))) "0"))
-    (if (= (state-get (string.join (list cam "clip_near") "")) near) #f
+    (set near (str (* (math.max 0.0001 (* 0.3 alt)) (float (state-get "earth.size")))))
+    (if (and (= (state-get (string.join (list cam "clip_near") "")) near)
+             (= (state-get (string.join (list cam "clip_far") "")) "1000")) #f
       (begin
         (state-set (string.join (list cam "clip_near") "") near)
-        (state-set (string.join (list cam "clip_far") "") (if low "1000" "0")))))
+        (state-set (string.join (list cam "clip_far") "") "1000"))))
   (defun earth-zoom-at (view c p north)
     (set size (float (state-get "earth.size")))
     (set n0 (add3 north (mul3 p (- 0.0 (dot3 north p)))))
@@ -766,6 +770,11 @@ functions: |
     (set pos (mul3 (add3 (orbit-center) (mul3 (orbit-out) d)) (/ 1.0 size)))
     (set r (math.sqrt (dot3 pos pos)))
     (- r (surface-r (mul3 pos (/ 1.0 r)) (nth fr 2))))
+  ; ... and the eye's distance from the moon's surface, in the same radii.
+  (defun orbit-moon-gap (fr d)
+    (set size (float (state-get "earth.size")))
+    (set v (add3 (add3 (orbit-center) (mul3 (orbit-out) d)) (mul3 (nth fr 5) -1.0)))
+    (/ (- (math.sqrt (dot3 v v)) (nth fr 6)) size))
   ; ... and the distance along it that puts the eye at height H.
   (defun orbit-distance-for (fr h)
     (set size (float (state-get "earth.size")))
@@ -817,8 +826,11 @@ functions: |
   (defun earth-low (fr)
     (set alt (orbit-height fr (num "viewers.main.camera.orbit.distance" 3.45)))
     (state-set "earth.camera_altitude_km" (str (* alt 6378.137)))
-    (earth-clip "main" alt)
-    (earth-clip "terminal" alt)
+    ; the clipping range by the nearer of the ground and the moon (the moon framing's camera is
+    ; nine of its radii from it, 57 earth radii out)
+    (set gap (math.min alt (orbit-moon-gap fr (num "viewers.main.camera.orbit.distance" 3.45))))
+    (earth-clip "main" gap)
+    (earth-clip "terminal" gap)
     (state-set "fx.clouds_thin" (str (math.clamp (/ (- alt 0.03) 0.3) 0.3 1.0)))
     (earth-cloud-opacity))
   (defun earth-camera ()
@@ -1484,8 +1496,11 @@ tests:
     (state-set "earth.framing" "center")
     (posed)
     (ticks 7)
-    (assert (= (state-get "viewers.main.camera.settings.clip_near") "0") "higher up, the fitted clipping range again")
-    (assert (= (state-get "viewers.main.camera.settings.clip_far") "0") "... both ends")
+    (set km (float (state-get "earth.camera_altitude_km")))
+    (assert (> km 6378.137) (string.join (list "the centre framing, over an earth radius up:" (str km) "km") " "))
+    (assert (< (math.abs (- (float (state-get "viewers.main.camera.settings.clip_near")) (* 0.3 (/ km 6378.137)))) 1e-3)
+            (string.join (list "higher up, the near plane by the height, not inside the globe:" (state-get "viewers.main.camera.settings.clip_near")) " "))
+    (assert (= (state-get "viewers.main.camera.settings.clip_far") "1000") "... and the far one past the sky")
     (assert (< (math.abs (- (float (state-get "fx.clouds_thin")) 1.0)) 1e-9) "and the clouds whole")
 
   # The wheel, by the height over the ground: a notch (the orbit camera's tenth off its distance)
@@ -1539,7 +1554,9 @@ tests:
     (state-set "fx.camera" "")
     (posed)
     (ticks 7)
-    (assert (= (state-get "viewers.main.camera.settings.clip_near") "0") "back out, the fitted range")
+    (assert (< (math.abs (- (float (state-get "viewers.main.camera.settings.clip_near"))
+                            (* 0.3 (/ (float (state-get "earth.camera_altitude_km")) 6378.137)))) 1e-3)
+            "back out, the near plane by the height again")
 
   # The controls (Windows > Earth controls; its settings page in a shell): it opens over the scene,
   # where its widgets are drawn.
@@ -2013,23 +2030,42 @@ scene:
                       vec3 eAmb = vec3(ambientColor.r);
                       vec3 eDif = vec3(diffuseColor.r);
                       vec2 eUV = vec2(tcoordVCVSOutput.x, 0.5 + tcoordVCVSOutput.y);
-                      vec4 eSurf = texture(actortexture, eUV);
-                      vec3 eN = normalize(normalVCVSOutput);
-                      // The elevation's slope, from four taps a texel apart (or a pixel's
-                      // footprint, when that is larger), so a close view's relief is smooth and
-                      // not faceted texel by texel; the land's and the sea floor's apart.
                       vec2 eDx = dFdx(eUV), eDy = dFdy(eUV);
                       eDx.x -= floor(eDx.x + 0.5);   // the globe's seam, where u wraps
                       eDy.x -= floor(eDy.x + 0.5);
                       vec2 eTex = 1.0 / vec2(textureSize(actortexture, 0));
+                  #ifdef E_TILE
+                      // A relief tier's tile: its picture's two halves are its own, neither
+                      // wrapping round (the texture repeats, as the globe's atlas must, the
+                      // earth round) nor meeting each other. So every sample stays inside its
+                      // half by as far as the filter reaches at this pixel's footprint (its
+                      // mipmap's texels, two levels, and a texel), keeping the unclamped point's
+                      // gradients; else from a slant or afar a tile's edges took its far edge's
+                      // colours and heights, or the other half's, and showed as dark seams.
+                      vec2 eReach = 2.0 * (abs(eDx) + abs(eDy)) + eTex;
+                      vec2 eSLo = vec2(eReach.x, 0.5 + eReach.y), eSHi = 1.0 - eReach;   // the surface's half
+                      vec2 eDLo = eReach, eDHi = vec2(1.0 - eReach.x, 0.5 - eReach.y);   // the day map's
+                      vec4 eSurf = textureGrad(actortexture, clamp(eUV, eSLo, eSHi), eDx, eDy);
+                      vec3 eDayMap = textureGrad(actortexture, clamp(tcoordVCVSOutput, eDLo, eDHi), eDx, eDy).rgb;
+                  #else
+                      vec2 eSLo = vec2(-1e9, 0.5 + eTex.y), eSHi = vec2(1e9, 1.0 - eTex.y);   // u wraps
+                      vec4 eSurf = texture(actortexture, eUV);
+                      vec3 eDayMap = tcolor.rgb;
+                  #endif
+                      vec3 eN = normalize(normalVCVSOutput);
+                      // The elevation's slope, from four taps a texel apart (or a pixel's
+                      // footprint, when that is larger), so a close view's relief is smooth and
+                      // not faceted texel by texel; the land's and the sea floor's apart.
                       vec2 eStep = max(eTex, 0.5 * (abs(eDx) + abs(eDy)));
-                      float eYn = max(eUV.y - eStep.y, 0.5 + eTex.y);   // not into the day map
-                      float eYs = min(eUV.y + eStep.y, 1.0 - eTex.y);
-                      float eHe = eElev(texture(actortexture, vec2(eUV.x + eStep.x, eUV.y)).b);
-                      float eHw = eElev(texture(actortexture, vec2(eUV.x - eStep.x, eUV.y)).b);
-                      float eHs = eElev(texture(actortexture, vec2(eUV.x, eYs)).b);
-                      float eHn = eElev(texture(actortexture, vec2(eUV.x, eYn)).b);
-                      vec2 eDu = vec2(max(eHe, 0.0) - max(eHw, 0.0), min(eHe, 0.0) - min(eHw, 0.0)) / (2.0 * eStep.x);
+                      float eXe = min(eUV.x + eStep.x, eSHi.x), eXw = max(eUV.x - eStep.x, eSLo.x);
+                      float eYn = max(eUV.y - eStep.y, eSLo.y);   // not into the day map
+                      float eYs = min(eUV.y + eStep.y, eSHi.y);
+                      float eYc = clamp(eUV.y, eSLo.y, eSHi.y), eXc = clamp(eUV.x, eSLo.x, eSHi.x);
+                      float eHe = eElev(textureGrad(actortexture, vec2(eXe, eYc), eDx, eDy).b);
+                      float eHw = eElev(textureGrad(actortexture, vec2(eXw, eYc), eDx, eDy).b);
+                      float eHs = eElev(textureGrad(actortexture, vec2(eXc, eYs), eDx, eDy).b);
+                      float eHn = eElev(textureGrad(actortexture, vec2(eXc, eYn), eDx, eDy).b);
+                      vec2 eDu = vec2(max(eHe, 0.0) - max(eHw, 0.0), min(eHe, 0.0) - min(eHw, 0.0)) / (eXe - eXw);
                       vec2 eDv = vec2(max(eHs, 0.0) - max(eHn, 0.0), min(eHs, 0.0) - min(eHn, 0.0)) / (eYs - eYn);
                       vec2 eHx = eDu * eDx.x + eDv * eDx.y;   // (land, sea floor), metres a pixel
                       vec2 eHy = eDu * eDy.x + eDv * eDy.y;
@@ -2057,7 +2093,7 @@ scene:
                       eBath = mix(eBath, vec3(0.13, 0.25, 0.55), smoothstep(500.0, 4500.0, eDepth));
                       eBath = mix(eBath, vec3(0.16, 0.08, 0.36), smoothstep(6000.0, 10000.0, eDepth));
                       vec3 eNf = normalize(mix(eNl, normalize(abs(eDet) * eN - 1.556e-7 * eRelief * eGs), eWater));
-                      eCol = mix(tcolor.rgb, eBath, eWater) * (eAmb + eDif * max(dot(eNf, eL), 0.0) * lightColor0)
+                      eCol = mix(eDayMap, eBath, eWater) * (eAmb + eDif * max(dot(eNf, eL), 0.0) * lightColor0)
                            + 0.9 * eSurf.g * (1.0 - eDay) * vec3(1.0, 0.78, 0.52);
                   #ifdef E_GLASS
                       // the water over it, see-through (--sea glass): its surface the ellipsoid's
@@ -2088,7 +2124,7 @@ scene:
                       // and the sky in it where it is seen at a slant (Schlick's Fresnel), on the
                       // day side
                       float eFres = pow(1.0 - max(dot(eN, eV), 0.0), 5.0);
-                      eCol = tcolor.rgb * eTint * (eAmb + eDif * max(eNL, 0.0) * lightColor0)
+                      eCol = eDayMap * eTint * (eAmb + eDif * max(eNL, 0.0) * lightColor0)
                            + vec3(specularColor.r) * eGlint * lightColor0
                            + eWater * eFres * eDay * 0.45 * vec3(0.55, 0.70, 0.95)
                            + 0.9 * eSurf.g * (1.0 - eDay) * vec3(1.0, 0.78, 0.52);
@@ -5087,6 +5123,7 @@ prototypes:
         - *globe_vs_dec
         - *globe_vs_pos
       fragment:
+        - { at: "//VTK::CustomUniforms::Dec", code: "//VTK::CustomUniforms::Dec\n#define E_TILE 1\n" }
         - *globe_fs_dec
         - *globe_fs_impl
   # a tier 2 tile's ladder: near, its quarters (tier 3); further, itself. The using node turns it
@@ -5131,7 +5168,7 @@ prototypes:
         - *globe_vs_dec
         - *globe_vs_pos
       fragment:
-        - { at: "//VTK::CustomUniforms::Dec", code: "//VTK::CustomUniforms::Dec\n#define E_FLOOR 1\n" }
+        - { at: "//VTK::CustomUniforms::Dec", code: "//VTK::CustomUniforms::Dec\n#define E_TILE 1\n#define E_FLOOR 1\n" }
         - *globe_fs_dec
         - *globe_fs_impl
   tier2_floor:
@@ -5169,7 +5206,7 @@ prototypes:
         - *globe_vs_dec
         - *globe_vs_pos
       fragment:
-        - { at: "//VTK::CustomUniforms::Dec", code: "//VTK::CustomUniforms::Dec\n#define E_FLOOR 1\n#define E_GLASS 1\n" }
+        - { at: "//VTK::CustomUniforms::Dec", code: "//VTK::CustomUniforms::Dec\n#define E_TILE 1\n#define E_FLOOR 1\n#define E_GLASS 1\n" }
         - *globe_fs_dec
         - *globe_fs_impl
   tier2_glass:
