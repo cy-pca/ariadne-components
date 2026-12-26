@@ -227,7 +227,7 @@ def main():
     index, ari = pointed_pages(share)
 
     # a page per component (its own app), and the shell over all of them
-    shell_preload, flags = [site["shell"]["catalog"]], []
+    shell_preload, flags, kept = [site["shell"]["catalog"]], [], []
     for comp in site["components"]:
         with open(os.path.join(ROOT, comp["web_config"]), encoding="utf-8") as f:
             cfg = json.load(f)
@@ -240,14 +240,22 @@ def main():
             q = posixpath.normpath(posixpath.join(app_dir, p))
             if q not in shell_preload:
                 shell_preload.append(q)
-        given = cfg.get("flags", [])
-        for i, flag in enumerate(given):
-            if i > 0 and given[i - 1] == "--component-path":
+        # each option with its values (--net-allow ORIGIN, --component-path DIR) is one unit,
+        # kept once across the apps, so a repeated option never leaves its value behind alone
+        units = []
+        for flag in cfg.get("flags", []):
+            if flag.startswith("--") or not units:
+                units.append([flag])
+            elif units[-1][0] == "--component-path":
                 # a search directory relative to the app's directory, again relative to the
                 # shell's (files/)
-                flags.append(posixpath.normpath(posixpath.join(app_dir, flag)))
-            elif flag not in flags or not flag.startswith("--") or flag == "--component-path":
-                flags.append(flag)
+                units[-1].append(posixpath.normpath(posixpath.join(app_dir, flag)))
+            else:
+                units[-1].append(flag)
+        for unit in units:
+            if unit not in kept:
+                kept.append(unit)
+                flags.extend(unit)
     # the shell's Settings window, which opens on a first run, starts closed here, and its main
     # window is a gradient, not arigl's stage of grid and axes: a visitor comes for the components
     write_page(out, "shell", index, ari, {
