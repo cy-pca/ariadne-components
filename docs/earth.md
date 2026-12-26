@@ -117,10 +117,11 @@ python3 tools/eclipses.py 2027 2031      # the eclipses by this ephemeris, solar
 
 **The zoom.** The mouse wheel's zoom is logarithmic over the ground: each notch takes a tenth off the
 camera's height above the ellipsoid from 300 km up, and less toward the clouds, a quarter of that
-(2.6%) from 10 km down, so the last hundred kilometres take about 110 notches, not 37. It works so in
-every framing but `moon`, the zoom framing's too, wherever the orbit's centre is. The drag turns
-the view by less the lower the camera is, so the ground under the mouse keeps pace. The wheel stops
-2 km up, under the low clouds (2.5 km).
+(2.6%) from 10 km down, so the last hundred kilometres take about 110 notches, not 37, each landing
+at once. The zoom framing's wheel is the orbit camera's own, gliding: its distance is the height
+near enough, so its notches are a tenth of it at any height. The drag turns the view by less the
+lower the camera is, so the ground under the mouse keeps pace. The wheel stops 2 km up, under the
+low clouds (2.5 km).
 
 **The relief tiers.** Low over the ground the atlas's 20 km texels give way to finer tiles of
 the ground, fetched as the view wants them (needs libcvc 4.0.22's `lod: { rungs }` ladders and
