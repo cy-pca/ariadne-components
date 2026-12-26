@@ -191,12 +191,11 @@ functions: |
     (try
       (begin
         (speech.caps)
-        (set ids (list "auto"))
-        (for m (speech.models "asr") (append ids (get-attr m "id")))
-        (state-set "transcribe.model_ids" (string.join ids "\n"))
+        (speech.models "asr")
         (speech.prefs)
         (set pick (or (state-get "speech.prefs.asr_model") ""))
         (state-set "transcribe.model" (if (= pick "") "auto" pick))
+        (tr-model-options)
         (state-set "transcribe.no_provider"
                    (if (= (or (state-get "speech.caps.providers") "") "")
                        "No speech provider here (engines come with SP1; CVC_SPEECH_FAKE=1 adds the test one)"
@@ -204,6 +203,22 @@ functions: |
         (tr-mic-why)
         (tr-model-info))
       (catch (Exception e) (tr-fail e))))
+
+  ; The Model combo's options: auto, the host's models (speech.models.asr), and the model picked
+  ; when the host lacks it (a choice saved on a host that had it), so that the combo shows the
+  ; model the line under it names, not auto
+  (defun tr-model-options ()
+    (set ids (list "auto"))
+    (for e (or (state-data-get "speech.models.asr") (list)) (append ids (get-attr e "id")))
+    (set m (or (state-get "transcribe.model") "auto"))
+    (if (> (length (collections.filter ids (lambda (i) (= i m)))) 0) nil (append ids m))
+    (state-set "transcribe.model_ids" (string.join ids "\n")))
+
+  ; A model's size for its line: N MB, "under 1 MB", or "" where the provider gives none (0)
+  (defun tr-model-size (b)
+    (if (or (is-null b) (<= b 0)) ""
+      (if (< b 1048576) "under 1 MB"
+        (string.join (list (str (math.round (/ b 1048576.0))) " MB") ""))))
 
   ; The line under the Model combo, "id: where, tier, N MB, installed", from the host's list
   ; (speech.models.asr), and the Language combo's options: auto, then the model's languages. Auto
@@ -220,11 +235,13 @@ functions: |
                      (string.join (list m ": not one of this host's models") "")))
       (begin
         (for l (get-attr found "languages") (append langs l))
+        (set parts (list (get-attr found "where") (get-attr found "tier")))
+        (set size (tr-model-size (get-attr found "bytes")))
+        (if (= size "") nil (append parts size))
+        (append parts (if (get-attr found "installed") "installed" "not installed"))
         (state-set "transcribe.model_info"
                    (string.join (list (if (= m "auto") (string.join (list "auto (" (get-attr found "id") ")") "") m)
-                                      ": " (get-attr found "where") ", " (get-attr found "tier") ", "
-                                      (str (math.round (/ (get-attr found "bytes") 1048576.0))) " MB, "
-                                      (if (get-attr found "installed") "installed" "not installed"))
+                                      ": " (string.join parts ", "))
                                 ""))))
     (state-set "transcribe.languages" (string.join langs "\n"))
     (set lang (or (state-get "transcribe.language") "auto"))
@@ -233,11 +250,13 @@ functions: |
     (if known nil (state-set "transcribe.language" "auto")))
 
   ; Model: the pick becomes the user's choice (speech.prefs asr_model, for every document; auto
-  ; clears it), and its line and languages are shown
+  ; clears it), and its line and languages are shown; a saved model the host lacks leaves the
+  ; options once another is picked
   (defun tr-pick-model ()
     (set m (or (state-get "transcribe.model") "auto"))
     (try (speech.prefs-set (dict "asr_model" (if (= m "auto") "" m)))
          (catch (Exception e) (tr-fail e)))
+    (tr-model-options)
     (tr-model-info))
 
   ; What a job asks for: the model, and the language unless it is auto (the model tells)
@@ -583,6 +602,11 @@ on_tick: |
 # action's 5000 steps: a check of a wait costs some 25, so the waits sleep 0.1 s a check and give
 # up after a few seconds. None starts with a `;` line: libcvc 4.0.21's coverage report misplaces
 # such a program.
+#
+# A test that returns at a guard passes, so a run without the fake (or with it) passes too. Those
+# that show a mode was the one asked for print it as their last form, "speech-fake-ran: ..." or
+# "speech-noprovider-ran: ...", and tests/speech.sh looks for the lines in the run's report. Each
+# wait for the first tick asserts that it came: the guards after it read what that tick wrote.
 tests:
   asks_the_host: |
     (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" v) " ")))
@@ -593,6 +617,9 @@ tests:
     (if (has? "speech.caps")
       (begin
         (is "transcribe.no_speech" "")
+        (if (= (or (state-get "speech.caps.providers") "") "")
+          (assert (string.starts-with (state-get "transcribe.no_provider") "No speech provider here") (state-get "transcribe.no_provider"))
+          (is "transcribe.no_provider" ""))
         (assert (string.starts-with (state-get "transcribe.model_ids") "auto") (state-get "transcribe.model_ids"))
         (assert (not (= (state-get "transcribe.model_info") "")) "the model's line"))
       (assert (string.contains (state-get "transcribe.no_speech") "no speech service") (state-get "transcribe.no_speech")))
@@ -607,11 +634,15 @@ tests:
     (assert (= (tr-size 980) "980 bytes") (tr-size 980))
     (assert (= (tr-size 51244) "50 KB") (tr-size 51244))
     (assert (= (tr-size 3355443) "3.2 MB") (tr-size 3355443))
+    (assert (= (tr-model-size 0) "") (tr-model-size 0))
+    (assert (= (tr-model-size 300000) "under 1 MB") (tr-model-size 300000))
+    (assert (= (tr-model-size 157286400) "150 MB") (tr-model-size 157286400))
 
   hears_a_recording: |
     (if (not (has? "speech.caps")) (return nil))
     (set n 0)
     (while (and (< n 50) (not (= (state-get "transcribe.ready") "1"))) (sleep 0.1) (set n (+ n 1)))
+    (assert (= (state-get "transcribe.ready") "1") "transcribe.ready: the first tick never came")
     (if (not (string.contains (or (state-get "speech.caps.providers") "") "fake")) (return nil))
     (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" v) " ")))
     (if (= (data-status "fixture") "ready") nil (data-load "fixture" "../tests/fixtures/two_sounds.wav" "bytes"))
@@ -645,11 +676,13 @@ tests:
     (is "speech.provider" "fake")
     (is "speech.where" "this device")
     (is "speech.model" "fake-asr")
+    (print "speech-fake-ran: transcribe hears_a_recording")
 
   a_missing_model_says_how_to_install: |
     (if (not (has? "speech.caps")) (return nil))
     (set n 0)
     (while (and (< n 50) (not (= (state-get "transcribe.ready") "1"))) (sleep 0.1) (set n (+ n 1)))
+    (assert (= (state-get "transcribe.ready") "1") "transcribe.ready: the first tick never came")
     (if (not (string.contains (or (state-get "speech.caps.providers") "") "fake")) (return nil))
     (state-set "transcribe.model" "no-such-asr")
     (tr-start (dict "bytes" (string.encode "RIFF") "type" "audio/wav" "name" "x.wav"))
@@ -659,10 +692,32 @@ tests:
     (assert (string.contains e "no provider here has no-such-asr") e)
     (assert (string.contains e "cvcpkg install whisper-cpp-model-") e)
 
+  # A saved choice the host lacks (picked where it had it) is still the combo's pick, beside the
+  # host's models, and leaves the options once another is picked. Only the keys are changed, and
+  # put back; the user's prefs are not written.
+  a_saved_model_the_host_lacks: |
+    (if (not (has? "speech.caps")) (return nil))
+    (set n 0)
+    (while (and (< n 50) (not (= (state-get "transcribe.ready") "1"))) (sleep 0.1) (set n (+ n 1)))
+    (assert (= (state-get "transcribe.ready") "1") "transcribe.ready: the first tick never came")
+    (defun options () (string.split (state-get "transcribe.model_ids") "\n"))
+    (defun has-option (x) (> (length (collections.filter (options) (lambda (i) (= i x)))) 0))
+    (set was (state-get "transcribe.model"))
+    (state-set "transcribe.model" "no-such-asr")
+    (tr-model-options)
+    (set opts (state-get "transcribe.model_ids"))
+    (set listed (has-option "no-such-asr"))
+    (state-set "transcribe.model" was)
+    (tr-model-options)
+    (assert listed opts)
+    (assert (= (nth (string.split opts "\n") 0) "auto") opts)
+    (assert (not (has-option "no-such-asr")) (state-get "transcribe.model_ids"))
+
   a_file_that_is_not_wav: |
     (if (not (has? "speech.caps")) (return nil))
     (set n 0)
     (while (and (< n 50) (not (= (state-get "transcribe.ready") "1"))) (sleep 0.1) (set n (+ n 1)))
+    (assert (= (state-get "transcribe.ready") "1") "transcribe.ready: the first tick never came")
     (if (not (string.contains (or (state-get "speech.caps.providers") "") "fake")) (return nil))
     (tr-start (dict "bytes" (string.encode "not a wav") "type" "text/plain" "name" "x.txt"))
     (set n 0)
@@ -680,6 +735,7 @@ tests:
     (if (not (has? "stream-capture-audio")) (return nil))
     (set n 0)
     (while (and (< n 50) (not (= (state-get "transcribe.ready") "1"))) (sleep 0.1) (set n (+ n 1)))
+    (assert (= (state-get "transcribe.ready") "1") "transcribe.ready: the first tick never came")
     (if (not (string.contains (or (state-get "speech.caps.providers") "") "fake")) (return nil))
     (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" v) " ")))
     (defun wait-for (k v tries)
@@ -709,6 +765,7 @@ tests:
     (wait-for "transcribe.rows" "2" 20)
     (is "transcribe.rows.1.2" "sound 2")
     (state-set "transcribe.mic.device" "0")
+    (print "speech-fake-ran: transcribe hears_the_microphone")
 
   # A listener a program cancels (job.cancel, as tr-cancel does a recording's job) ends as
   # "cancelled", and the microphone goes off with it. The tone never ends by itself, so the cancel
@@ -719,6 +776,7 @@ tests:
     (if (not (has? "stream-capture-audio")) (return nil))
     (set n 0)
     (while (and (< n 50) (not (= (state-get "transcribe.ready") "1"))) (sleep 0.1) (set n (+ n 1)))
+    (assert (= (state-get "transcribe.ready") "1") "transcribe.ready: the first tick never came")
     (if (not (string.contains (or (state-get "speech.caps.providers") "") "fake")) (return nil))
     (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" v) " ")))
     (defun wait-for (k v tries)
@@ -746,8 +804,34 @@ tests:
     (if (has? "stream-capture-audio") (return nil))
     (set n 0)
     (while (and (< n 50) (not (= (state-get "transcribe.ready") "1"))) (sleep 0.1) (set n (+ n 1)))
+    (assert (= (state-get "transcribe.ready") "1") "transcribe.ready: the first tick never came")
     (assert (= (state-get "transcribe.can_mic") "0") (state-get "transcribe.can_mic"))
     (assert (not (= (state-get "transcribe.mic_why") "")) "the line that says why")
+
+  # A host with the speech forms and no provider (no CVC_SPEECH_FAKE=1): the model's line says
+  # there is no model, the microphone is not offered, and Start and a recording are refused with
+  # why, no job started.
+  no_provider_says_so: |
+    (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" v) " ")))
+    (if (not (has? "speech.caps")) (return nil))
+    (set n 0)
+    (while (and (< n 50) (not (= (state-get "transcribe.ready") "1"))) (sleep 0.1) (set n (+ n 1)))
+    (assert (= (state-get "transcribe.ready") "1") "transcribe.ready: the first tick never came")
+    (if (not (= (or (state-get "speech.caps.providers") "") "")) (return nil))
+    (is "transcribe.model_info" "auto: no transcription model here")
+    (is "transcribe.can_mic" "0")
+    (assert (string.starts-with (state-get "transcribe.mic_why") "No microphone") (state-get "transcribe.mic_why"))
+    (tr-mic-start)
+    (set e (state-get "transcribe.error"))
+    (state-set "transcribe.error" "")
+    (assert (= e (state-get "transcribe.mic_why")) e)
+    (is "transcribe.mic.open" "0")
+    (tr-start (dict "bytes" (string.encode "RIFF") "type" "audio/wav" "name" "x.wav"))
+    (set e (state-get "transcribe.error"))
+    (state-set "transcribe.error" "")
+    (assert (string.contains e "no speech provider in this host") e)
+    (is "transcribe.job.busy" "0")
+    (print "speech-noprovider-ran: transcribe no_provider_says_so")
 
 windows:
   - window: Transcribe
@@ -761,6 +845,7 @@ windows:
         visible_when: (= (state-get "transcribe.has_speech") "0")
       - text: ""
         runs: (list (or (state-get "transcribe.no_provider") ""))
+        color: "#e05050"
         visible_when: (and (= (state-get "transcribe.has_speech") "1") (not (= (or (state-get "transcribe.no_provider") "") "")))
       # where the speech comes from
       - radio_row: Source
@@ -794,8 +879,11 @@ windows:
               - checkbox: Mute
                 bind: transcribe.mic.muted
                 on: (tr-mute)
+          # the listener's status; a failure is the error line's (below)
           - text: ""
-            bind: transcribe.live.status
+            runs: (list (or (state-get "transcribe.live.status") ""))
+            visible_when: >-
+              (not (string.starts-with (or (state-get "transcribe.live.status") "") "failed: "))
           - text: ""
             runs: (list (or (state-get "transcribe.mic.note") ""))
             color: "#e0a030"
@@ -817,7 +905,7 @@ windows:
             visible_when: (has? "http-request")
             enabled_when: (not (= (state-get "transcribe.job.busy") "1"))
           - text: ""
-            bind: transcribe.source.label
+            runs: (list (or (state-get "transcribe.source.label") ""))
       - separator
       # the model, as the user chose it (else auto), and the language
       - group: Model
@@ -829,25 +917,29 @@ windows:
             options: (string.split (or (state-get "transcribe.model_ids") "auto") "\n")
             on: (tr-pick-model)
           - text: ""
-            bind: transcribe.model_info
+            runs: (list (or (state-get "transcribe.model_info") ""))
           - combo: Language
             bind: transcribe.language
             options: (string.split (or (state-get "transcribe.languages") "auto") "\n")
             tooltip: "auto: the model tells"
-      # the choice the last job made: its model, by which provider, where, and why
-      - text: Chosen
-        bind: >-
+      # the choice the last job made: its model, by which provider, where, and why. The long lines
+      # here are runs:, which wrap; a bind: value is cut at the window's edge, and in a terminal it
+      # widens the window's lines past the edge.
+      - text: ""
+        runs: >-
+          (list (string.join (list "Chosen: "
           (let ((p (or (state-get "speech.provider") "")) (w (or (state-get "speech.why") "")))
           (if (= p "") (if (= w "") "none yet: the first job chooses" w)
           (string.join (list (or (state-get "speech.model") "") " by " p ", " (or (state-get "speech.where") "")
           ": " (let ((parts (string.split w "): "))) (if (> (length parts) 1) (string.join (cdr parts) "): ") w)))
-          "")))
+          "")))) ""))
       - separator
       - group: Transcript
         id: transcribe_transcript
         children:
+          # 112 px, 7 rows in a terminal: an 80x32 one then still shows the segments and Copy
           - text_view: Transcript
-            height: 160
+            height: 112
             bind: >-
               (let ((tx (or (state-get "transcribe.text") "")) (pa (or (state-get "transcribe.live.partial") "")))
               (if (= pa "") tx (if (= tx "") pa (string.join (list tx pa) "\n"))))
@@ -858,12 +950,16 @@ windows:
             visible_when: (= (state-get "transcribe.job.busy") "1")
           - button: Stop
             on: (tr-cancel)
+            visible_when: (= (state-get "transcribe.job.busy") "1")
             enabled_when: (and (= (state-get "transcribe.job.busy") "1") (= (state-get "transcribe.job.stoppable") "1"))
+          # the job's status; a failure is the error line's (below)
           - text: ""
-            bind: transcribe.job.status
+            runs: (list (or (state-get "transcribe.job.status") ""))
+            visible_when: >-
+              (not (string.starts-with (or (state-get "transcribe.job.status") "") "failed: "))
           - table: Segments
             id: speech_segments
-            columns: [{label: Start, width: 70}, {label: End, width: 70}, Text]
+            columns: [{label: Start, width: 70}, {label: End, width: 70}, {label: Text, width: "100%"}]
             rows: transcribe.rows
             cells:
               - text: ""

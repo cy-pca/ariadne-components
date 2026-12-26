@@ -136,13 +136,26 @@ functions: |
         (begin
           (set found (collections.filter ms (lambda (m) (= (get-attr m "id") id))))
           (if (= (length found) 0) nil (nth found 0))))))
+  ; A model's size for its line: N MB, "under 1 MB", or "" where the provider gives none (0)
+  (defun sp-model-size (b)
+    (if (or (is-null b) (<= b 0)) ""
+      (if (< b 1048576) "under 1 MB" (str-concat (str (int (math.round (/ b 1048576.0)))) " MB"))))
   ; "id: where, tier, N MB, installed"
   (defun sp-model-text (id m)
     (if (is-null m)
       (if (= id "auto") "no text-to-speech model here" (str-concat id ": no provider here has it"))
-      (str-concat (if (= id "auto") "auto, now " "") (get-attr m "id") ": " (get-attr m "where") ", "
-                  (get-attr m "tier") ", " (str (int (math.round (/ (get-attr m "bytes") 1048576.0)))) " MB, "
-                  (if (get-attr m "installed") "installed" "not installed"))))
+      (begin
+        (set size (sp-model-size (get-attr m "bytes")))
+        (str-concat (if (= id "auto") "auto, now " "") (get-attr m "id") ": " (get-attr m "where") ", "
+                    (get-attr m "tier") ", " (if (= size "") "" (str-concat size ", "))
+                    (if (get-attr m "installed") "installed" "not installed")))))
+  ; The Model combo's options: auto, the host's models (speech.models.tts), and the model picked
+  ; when the host lacks it (a choice saved on a host that had it), so that the combo shows the
+  ; model the line under it names, not auto
+  (defun sp-model-options ()
+    (set opts (sp-options (collections.map (or (state-data-get "speech.models.tts") (list)) (lambda (m) (get-attr m "id")))))
+    (set m (sp-get "speak.model"))
+    (state-set "speak.model_ids" (if (or (= m "") (sp-has-line opts m)) opts (str-concat opts "\n" m))))
   ; The voices of model M (an id), as options; speech.voices mirrors nothing, so this writes them.
   (defun sp-voice-options (m)
     (if (= m "")
@@ -173,13 +186,13 @@ functions: |
         (begin
           (set caps (speech.caps))
           (speech.prefs)
-          (set ms (speech.models "tts"))
+          (speech.models "tts")
           (state-set "speak.no_speech"
                      (if (= (sp-get "speech.caps.providers") "")
                        "No speech provider here (engines come with SP1; CVC_SPEECH_FAKE=1 adds the test one)"
                        ""))
-          (state-set "speak.model_ids" (sp-options (collections.map ms (lambda (m) (get-attr m "id")))))
           (state-set "speak.model" (if (= (sp-get "speech.prefs.tts_model") "") "auto" (state-get "speech.prefs.tts_model")))
+          (sp-model-options)
           (state-set "speak.voice" (if (= (sp-get "speech.prefs.voice") "") "auto" (state-get "speech.prefs.voice")))
           (sp-model-changed)
           ; no output: a clip, whatever the radio seeded
@@ -193,9 +206,11 @@ functions: |
     (state-set "speak.ready" "1"))
 
   ; The pickers: each pick is the user's choice for every document ("" is auto). A model pick with
-  ; the voice on auto clears the saved voice too, which may be one the new model lacks.
+  ; the voice on auto clears the saved voice too, which may be one the new model lacks; a saved
+  ; model the host lacks leaves the options once another is picked.
   (defun sp-pick-model ()
     (set m (sp-get "speak.model"))
+    (sp-model-options)
     (set voice_reset (sp-model-changed))
     (try (speech.prefs-set (if (or voice_reset (= (sp-get "speak.voice") "auto"))
                              (dict "tts_model" (if (= m "auto") "" m) "voice" "")
@@ -408,16 +423,33 @@ on_tick: |
 # test plays no clicks. Each speech test returns at once on a host without the speech forms, and
 # those that speak, on a host without the fake provider (CVC_SPEECH_FAKE=1). They run in order,
 # each putting back what it changed; a job's end is waited for until on_tick has taken it.
+#
+# A test that returns at a guard passes, so a run without the fake (or with it) passes too. Those
+# that show a mode was the one asked for print it as their last form, "speech-fake-ran: ..." or
+# "speech-noprovider-ran: ...", and tests/speech.sh looks for the lines in the run's report. Each
+# wait for the first tick asserts that it came: the guards after it read what that tick wrote.
 tests:
   asks_the_host: |
     (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" v) " ")))
     (set n 0)
     (while (and (< n 100) (not (= (state-get "speak.ready") "1"))) (sleep 0.05) (set n (+ n 1)))
+    (assert (= (state-get "speak.ready") "1") "speak.ready: the first tick never came")
     (is "speak.has_speech" (if (has? "speech.caps") "1" "0"))
     (if (= (state-get "speak.has_speech") "0")
       (assert (not (= (sp-get "speak.no_speech") "")) "no speech, and the window says why")
       #f)
+    (if (= (state-get "speak.has_speech") "1")
+      (if (= (sp-get "speech.caps.providers") "")
+        (assert (string.starts-with (sp-get "speak.no_speech") "No speech provider here") (sp-get "speak.no_speech"))
+        (is "speak.no_speech" ""))
+      #f)
     (if (= (sp-get "speech.caps.output") "1") #f (is "speak.output" "clip"))
+
+  model_sizes: |
+    (defun is (b v) (assert (= (sp-model-size b) v) (string.join (list (str b) "bytes read" (sp-model-size b) "not" v) " ")))
+    (is 0 "")
+    (is 300000 "under 1 MB")
+    (is 157286400 "150 MB")
 
   speaks_to_a_clip: |
     (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" v) " ")))
@@ -425,6 +457,7 @@ tests:
     (if (not (has? "speech.caps")) (return nil))
     (set n 0)
     (while (and (< n 100) (not (= (state-get "speak.ready") "1"))) (sleep 0.05) (set n (+ n 1)))
+    (assert (= (state-get "speak.ready") "1") "speak.ready: the first tick never came")
     (if (not (string.contains (or (state-get "speech.caps.providers") "") "fake")) (return nil))
     (state-set "speak.output" "clip")
     (sp-speak "Hello there. How are you?")
@@ -441,6 +474,7 @@ tests:
     (is "speak.last" "Hello there. How are you?")
     (is "speech.provider" "fake")
     (is "speech.where" "this device")
+    (print "speech-fake-ran: speak speaks_to_a_clip")
 
   a_new_clip_forgets_the_last: |
     (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" v) " ")))
@@ -449,6 +483,7 @@ tests:
     (if (not (has? "speech.caps")) (return nil))
     (set n 0)
     (while (and (< n 100) (not (= (state-get "speak.ready") "1"))) (sleep 0.05) (set n (+ n 1)))
+    (assert (= (state-get "speak.ready") "1") "speak.ready: the first tick never came")
     (if (not (string.contains (or (state-get "speech.caps.providers") "") "fake")) (return nil))
     (state-set "speak.output" "clip")
     (if (= (sp-get "speak.clip") "") (say-it "First.") #f)
@@ -465,6 +500,7 @@ tests:
     (if (not (has? "speech.caps")) (return nil))
     (set n 0)
     (while (and (< n 100) (not (= (state-get "speak.ready") "1"))) (sleep 0.05) (set n (+ n 1)))
+    (assert (= (state-get "speak.ready") "1") "speak.ready: the first tick never came")
     (sp-read (dict "bytes" (string.encode "# Notes\r\nFirst line.\r\nSecond line.") "type" "text/markdown" "name" "notes.md"))
     (is "speak.error" "")
     (set n 0)
@@ -478,6 +514,7 @@ tests:
     (if (not (has? "speech.caps")) (return nil))
     (set n 0)
     (while (and (< n 100) (not (= (state-get "speak.ready") "1"))) (sleep 0.05) (set n (+ n 1)))
+    (assert (= (state-get "speak.ready") "1") "speak.ready: the first tick never came")
     (if (not (string.contains (or (state-get "speech.caps.providers") "") "fake")) (return nil))
     (set ids (string.split (state-get "speak.voice_ids") "\n"))
     (assert (= (nth ids 0) "auto") (state-get "speak.voice_ids"))
@@ -491,6 +528,7 @@ tests:
     (if (not (has? "speech.caps")) (return nil))
     (set n 0)
     (while (and (< n 100) (not (= (state-get "speak.ready") "1"))) (sleep 0.05) (set n (+ n 1)))
+    (assert (= (state-get "speak.ready") "1") "speak.ready: the first tick never came")
     (if (not (string.contains (or (state-get "speech.caps.providers") "") "fake")) (return nil))
     (if (not (and (= (state-get "speak.model") "auto") (= (state-get "speak.voice") "auto"))) (return nil))
     (set ids (string.split (state-get "speak.voice_ids") "\n"))
@@ -506,6 +544,7 @@ tests:
     (if (not (has? "speech.caps")) (return nil))
     (set n 0)
     (while (and (< n 100) (not (= (state-get "speak.ready") "1"))) (sleep 0.05) (set n (+ n 1)))
+    (assert (= (state-get "speak.ready") "1") "speak.ready: the first tick never came")
     (if (not (string.contains (or (state-get "speech.caps.providers") "") "fake")) (return nil))
     (state-set "speak.output" "clip")
     (state-set "speak.model" "no-such-tts")
@@ -516,11 +555,30 @@ tests:
     (assert (string.contains e "no-such-tts") e)
     (assert (string.contains e "audio-cpp-model-") e)
 
+  # A saved choice the host lacks (picked where it had it) is still the combo's pick, beside the
+  # host's models, and leaves the options once another is picked. Only the keys are changed, and
+  # put back; the user's prefs are not written.
+  a_saved_model_the_host_lacks: |
+    (if (not (has? "speech.caps")) (return nil))
+    (set n 0)
+    (while (and (< n 100) (not (= (state-get "speak.ready") "1"))) (sleep 0.05) (set n (+ n 1)))
+    (assert (= (state-get "speak.ready") "1") "speak.ready: the first tick never came")
+    (set was (sp-get "speak.model"))
+    (state-set "speak.model" "no-such-tts")
+    (sp-model-options)
+    (set opts (state-get "speak.model_ids"))
+    (state-set "speak.model" was)
+    (sp-model-options)
+    (assert (sp-has-line opts "no-such-tts") opts)
+    (assert (string.starts-with opts "auto") opts)
+    (assert (not (sp-has-line (state-get "speak.model_ids") "no-such-tts")) (state-get "speak.model_ids"))
+
   speakers_need_an_output: |
     (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" v) " ")))
     (if (not (has? "speech.caps")) (return nil))
     (set n 0)
     (while (and (< n 100) (not (= (state-get "speak.ready") "1"))) (sleep 0.05) (set n (+ n 1)))
+    (assert (= (state-get "speak.ready") "1") "speak.ready: the first tick never came")
     (if (= (sp-get "speech.caps.output") "1") (return nil))
     (state-set "speak.output" "local")
     (sp-speak "Hello.")
@@ -537,6 +595,7 @@ tests:
     (if (not (has? "speech.caps")) (return nil))
     (set n 0)
     (while (and (< n 100) (not (= (state-get "speak.ready") "1"))) (sleep 0.05) (set n (+ n 1)))
+    (assert (= (state-get "speak.ready") "1") "speak.ready: the first tick never came")
     (if (not (string.contains (or (state-get "speech.caps.providers") "") "fake")) (return nil))
     (set text (string.join (collections.map (collections.range 0 40)
                                             (lambda (i) (str-concat "This is sentence " (+ i 1) " of a long prompt.")))
@@ -558,6 +617,7 @@ tests:
     (if (not (has? "speech.caps")) (return nil))
     (set n 0)
     (while (and (< n 100) (not (= (state-get "speak.ready") "1"))) (sleep 0.05) (set n (+ n 1)))
+    (assert (= (state-get "speak.ready") "1") "speak.ready: the first tick never came")
     (if (not (string.contains (or (state-get "speech.caps.providers") "") "fake")) (return nil))
     (state-set "speak.output" "clip")
     (if (= (sp-get "speak.clip") "")
@@ -570,18 +630,43 @@ tests:
     (is "speak.clip_label" "")
     (assert (not (speech.forget old)) "the clip was let go")
 
+  # A host with the speech forms and no provider (no CVC_SPEECH_FAKE=1): no model or voice to pick,
+  # a line that says so, and a say refused with the service's reason, no job started.
+  no_provider_refuses: |
+    (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" v) " ")))
+    (if (not (has? "speech.caps")) (return nil))
+    (set n 0)
+    (while (and (< n 100) (not (= (state-get "speak.ready") "1"))) (sleep 0.05) (set n (+ n 1)))
+    (assert (= (state-get "speak.ready") "1") "speak.ready: the first tick never came")
+    (if (not (= (sp-get "speech.caps.providers") "")) (return nil))
+    (is "speak.model_ids" "auto")
+    (is "speak.voice_ids" "auto")
+    (is "speak.model_info" "no text-to-speech model here")
+    (set last (sp-get "speak.last"))
+    (state-set "speak.output" "clip")
+    (sp-speak "Hello.")
+    (set e (sp-get "speak.error"))
+    (state-set "speak.error" "")
+    (state-set "speak.last" last)
+    (assert (string.contains e "no speech provider") e)
+    (assert (not (= (sp-get "speak.job.busy") "1")) "nothing is speaking")
+    (print "speech-noprovider-ran: speak no_provider_refuses")
+
 windows:
+  # A size of its own, so that it opens beside Transcribe (apps/speech/main.ari) and keeps its
+  # width: a window that fits its content would widen with each long line.
   - window: Speak
     id: speech_speak
-    pos: [40, 64]
+    pos: [40, 60]
+    size: [340, 500]
     children:
       # Why there is nothing to speak with: no speech forms here, or no provider. The long lines
       # are runs:, which wrap; a bind: value is cut at the window's edge.
       - text: ""
         runs: (list (or (state-get "speak.no_speech") ""))
-        color: [1.0, 0.45, 0.45]
+        color: "#e05050"
         visible_when: (not (= (or (state-get "speak.no_speech") "") ""))
-      # The prompt: Enter (or Speak beside it) speaks it; Shift+Enter adds a line. live: keeps the
+      # The prompt: Enter speaks it and empties the field; Shift+Enter adds a line. live: keeps the
       # draft at its key as it is typed, for the count under it.
       - message_input: Prompt
         bind: speak.prompt
@@ -589,8 +674,7 @@ windows:
         multiline: true
         max_lines: 8
         max_length: 4194304
-        send: Speak
-        hint: "Type what to say, or Open a text file"
+        hint: "Type what to say"
         on: (sp-speak (get-attr event "text"))
         enabled_when: (= (state-get "speak.has_speech") "1")
       - button: Open...
@@ -600,8 +684,9 @@ windows:
         tooltip: "a plain-text or Markdown file, whose text fills the prompt"
       - text: ""
         bind: (string.join (list (str (string.length (or (state-get "speak.prompt") ""))) " characters") "")
-      - text: File
-        bind: speak.file.label
+      - text: ""
+        runs: >-
+          (list (string.join (list "File: " (or (state-get "speak.file.label") "")) ""))
         visible_when: (not (= (or (state-get "speak.file.label") "") ""))
       # The voice
       - combo: Model
@@ -611,7 +696,7 @@ windows:
         enabled_when: (= (state-get "speak.has_speech") "1")
         tooltip: "auto: your choice, else the first model here"
       - text: ""
-        bind: speak.model_info
+        runs: (list (or (state-get "speak.model_info") ""))
         visible_when: (not (= (or (state-get "speak.model_info") "") ""))
       - combo: Voice
         bind: speak.voice
@@ -639,7 +724,8 @@ windows:
       - text: ""
         bind: speak.output_why
         visible_when: (not (= (or (state-get "speak.output_why") "") ""))
-      # Speak and Stop
+      # Speak (the prompt, else the last text spoken: it keeps the field) and Stop; the progress
+      # while it speaks, and the status once a job has one
       - button: Speak
         on: (sp-say-prompt)
         enabled_when: (and (= (state-get "speak.has_speech") "1") (not (= (or (state-get "speak.job.busy") "") "1")))
@@ -650,11 +736,21 @@ windows:
         bind: speak.job.progress
         hi: 100
         overlay: speak.job.phase
-      - text: Status
-        bind: speak.job.status
-      # The service's choice: the provider, where it runs, the model, and why
-      - text: Chosen
-        bind: (string.join (list (or (state-get "speech.provider") "") (or (state-get "speech.where") "") (or (state-get "speech.model") "") (or (state-get "speech.why") "")) " | ")
+        visible_when: (= (or (state-get "speak.job.busy") "") "1")
+      - text: ""
+        runs: >-
+          (list (string.join (list "Status: " (or (state-get "speak.job.status") "")) ""))
+        visible_when: (not (= (or (state-get "speak.job.status") "") ""))
+      # The service's choice: the model, by which provider, where, and why (the provider's own
+      # words after its name), or why there was none
+      - text: ""
+        runs: >-
+          (list (string.join (list "Chosen: "
+          (let ((p (or (state-get "speech.provider") "")) (w (or (state-get "speech.why") "")))
+          (if (= p "") w
+          (string.join (list (or (state-get "speech.model") "") " by " p ", " (or (state-get "speech.where") "")
+          ": " (let ((parts (string.split w "): "))) (if (> (length parts) 1) (string.join (cdr parts) "): ") w)))
+          "")))) ""))
         visible_when: (not (= (or (state-get "speech.why") "") ""))
       # The clip kept, to play or let go
       - group: Clip
@@ -671,5 +767,5 @@ windows:
             tooltip: "let the clip go (the application keeps 64)"
       - text: ""
         runs: (list (or (state-get "speak.error") ""))
-        color: [1.0, 0.45, 0.45]
+        color: "#e05050"
         visible_when: (not (= (or (state-get "speak.error") "") ""))

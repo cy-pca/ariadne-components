@@ -17,7 +17,10 @@
 #  2. arigl check and ari check: the three documents load, with no warning but the optional
 #     requirements a host lacks (ari has no stream verbs, so no microphone);
 #  3. with the fake provider, each document's tests: block in arigl test, then in ari test;
-#  4. arigl test without it: the same tests on a host with the service and no provider;
+#  4. arigl test without it: the same tests on a host with the service and no provider. A test
+#     that needs the fake (or needs no provider) returns at once without it (or with it) and
+#     passes, so in 3 and 4 the tests that show the mode print a line as their last form
+#     ("speech-fake-ran: ...", "speech-noprovider-ran: ..."), and each run's report must have them;
 #  5. snapshots with the fake provider: each component in an arigl window (a PNG), and in ari
 #     (its text checked, and drawn as a PNG);
 #  6. with ARI_OLD, an ari without SP0: the documents load, with notes, and each component says
@@ -132,20 +135,47 @@ doc_test() {
     fail "$what" "$out/$name.txt"
   fi
 }
+# ran NAME WHAT MARKER...: the run's report has each MARKER, the line a test that shows the mode
+# prints as its last form. A missing one means the test returned at its guard: the host was not in
+# the mode asked for (CVC_SPEECH_FAKE did not reach it, or a build without the fake provider).
+ran() {
+  local name=$1 what=$2
+  shift 2
+  check "$what reached their ends, not their guards" "$out/$name.txt" "$@"
+}
 for i in "${!docs[@]}"; do
   doc_test "speech-test-arigl-${names[$i]}" "arigl test, the fake provider: ${docs[$i]}" \
     env CVC_SPEECH_FAKE=1 "$ARIGL" test --width 640 --height 480 --timeout 120 "${docs[$i]}"
 done
+ran speech-test-arigl-transcribe "arigl test, the fake provider: Transcribe's tests that need it" \
+  "speech-fake-ran: transcribe hears_a_recording" "speech-fake-ran: transcribe hears_the_microphone"
+ran speech-test-arigl-speak "arigl test, the fake provider: Speak's tests that need it" \
+  "speech-fake-ran: speak speaks_to_a_clip"
+ran speech-test-arigl-app "arigl test, the fake provider: the app's tests that need it" \
+  "speech-fake-ran: app a_kept_clip_is_transcribed"
 if [ -n "$ari_speech" ]; then
   for i in "${!docs[@]}"; do
     doc_test "speech-test-ari-${names[$i]}" "ari test, the fake provider: ${docs[$i]}" \
       env CVC_SPEECH_FAKE=1 "$ARI" test --timeout 120 "${docs[$i]}"
   done
+  # (ari has no microphone: Transcribe's microphone tests return at their guard there)
+  ran speech-test-ari-transcribe "ari test, the fake provider: Transcribe's tests that need it" \
+    "speech-fake-ran: transcribe hears_a_recording"
+  ran speech-test-ari-speak "ari test, the fake provider: Speak's tests that need it" \
+    "speech-fake-ran: speak speaks_to_a_clip"
+  ran speech-test-ari-app "ari test, the fake provider: the app's tests that need it" \
+    "speech-fake-ran: app a_kept_clip_is_transcribed"
 fi
 for i in "${!docs[@]}"; do
   doc_test "speech-test-arigl-noprovider-${names[$i]}" "arigl test, no provider: ${docs[$i]}" \
     env -u CVC_SPEECH_FAKE "$ARIGL" test --width 640 --height 480 --timeout 120 "${docs[$i]}"
 done
+ran speech-test-arigl-noprovider-transcribe "arigl test, no provider: Transcribe's tests of it" \
+  "speech-noprovider-ran: transcribe no_provider_says_so"
+ran speech-test-arigl-noprovider-speak "arigl test, no provider: Speak's tests of it" \
+  "speech-noprovider-ran: speak no_provider_refuses"
+ran speech-test-arigl-noprovider-app "arigl test, no provider: the app's tests of it" \
+  "speech-noprovider-ran: app without_a_provider_both_say_so"
 
 # --- 5. snapshots -----------------------------------------------------------------------------
 

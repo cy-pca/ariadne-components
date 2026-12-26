@@ -49,7 +49,10 @@ libcvc's fake provider, so it needs no engine, no model and no GPU:
 - `arigl check` and `ari check` of the three documents: no warning but the optional requirements'
   notes;
 - each document's own `tests:` block, in `arigl test` and `ari test` with `CVC_SPEECH_FAKE=1`, and
-  in `arigl test` again without it (a host with the service and no provider);
+  in `arigl test` again without it (a host with the service and no provider). A test that needs
+  the fake, or needs no provider, returns at its guard in the other mode and passes, so the tests
+  that show each mode print a line as their last form (`speech-fake-ran: ...`,
+  `speech-noprovider-ran: ...`), and the script fails a run whose report lacks them;
 - snapshots with the fake provider: each document in an arigl window (PNGs), and each component in
   ari, its text checked for the window and the fake's model;
 - with `ARI_OLD`, an ari without SP0 (4.0.21 or 4.0.23): the documents load, and each component
@@ -142,8 +145,9 @@ python3 -m http.server -d _site    # then http://localhost:8000/
 `recipes/ariadne-components` is a cvcpkg recipe (documents and assets, `platform: any`) that
 installs `share/ariadne-components/`, each component again under
 `share/libcvc/ariadne/components/ariadne-components/` (so `cvc://components/ariadne-components/...`
-finds it), and `bin/earth`. It depends on the `arigl` and `ari` packages. CI builds and packs it
-and checks the install (`ci/check-packages.sh`).
+finds it), and the launchers `bin/earth` and `bin/speech` (with their `.cmd`s). It depends on the
+`arigl` and `ari` packages. CI builds and packs it and checks the install
+(`ci/check-packages.sh`).
 
 Publishing it to cvcpkg.org, under the cy-pca organisation, is
 [`.github/workflows/publish.yml`](../.github/workflows/publish.yml), run by hand from `main` after the

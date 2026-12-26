@@ -38,9 +38,18 @@ document, and `--dry-run` prints the command instead of running it. `SPEECH_ARI`
 `SPEECH_ARIGL` name other hosts (a libcvc build). On Windows, `bin\speech.cmd` does the same
 (`set CVC_SPEECH_FAKE=1` first, for the fake).
 
+On a desktop the two windows open side by side. In a terminal they open one over the other,
+Transcribe in front: *View > Speak* brings Speak forward.
+
 The host gets no network unless it is asked for: `--net-allow ORIGIN` lets Transcribe's Fetch
 reach ORIGIN, and Fetch is hidden without it. Natively `--net-allow 'https://*'` reaches any public
 https address.
+
+The bell starts with a warning for each optional verb the host lacks, which the components list
+in their `requires:`: in arigl the network's three (`http-request`, `net-allowed?` and `net`)
+unless it is given `--net-allow`, and in ari also the microphone's stream verbs, `audio.out` and
+`media.player`, nine in all. They are expected: what needs a missing verb is hidden, or a line
+says why.
 
 The app mounts both components as local applications of its own (`app.apps.transcribe` and
 `app.apps.speak`, each marked `catalog`), so both have the host's verbs and share its speech
@@ -60,28 +69,34 @@ One window, top to bottom:
   - *Recording*: Open (a WAV file), a URL and Fetch where the host has a network, and the
     recording's name, type and size.
 - **Model**: *auto* or a model a provider here has, a line with the model's details (where it
-  runs, its tier, its size and whether it is installed), the language (*auto*, which sends none,
-  or one the model lists), and the choice line: the provider, where it ran, the model and why.
-- **Transcript**: the text, a progress bar and Stop while a recording is read, the job's status,
-  and the segments, each with its start, its end (`M:SS.T`) and its text.
+  runs, its tier, its size where the provider gives one, and whether it is installed), the
+  language (*auto*, which sends none, or one the model lists), and the choice line: the provider,
+  where it ran, the model and why.
+- **Transcript**: the text, a progress bar and Stop while a recording is read, the job's status
+  (a failure is shown once, as the error), and the segments, each with its start, its end
+  (`M:SS.T`) and its text.
 - Errors, in red; Copy (where the host has a clipboard) and Clear.
 
 A model the user picks is the host's choice for every document (`speech.prefs`), kept across runs
 where the host keeps settings, and it is never swapped for another: a model no provider here has
-is an error that says which package to install, for example
+is still the one the Model combo shows, the line under it says the host lacks it, and a request is
+an error that says which package to install, for example
 `speech.transcribe: no provider here has M: install it (cvcpkg install whisper-cpp-model-...), or
 pick one (speech.models asr)`.
 
 ## Speak
 
-- **Prompt**: a field of several lines (Enter speaks, Shift+Enter adds a line; a terminal may need
-  Alt+Enter or Ctrl+J), Open (a `.txt` or `.md` file, whose text fills the prompt, to read and edit
-  before speaking), the prompt's length in characters, and the file's name, type and length.
+- **Prompt**: a field of several lines (Enter speaks it and empties the field, Shift+Enter adds a
+  line; a terminal may need Alt+Enter or Ctrl+J), Open (a `.txt` or `.md` file, whose text fills
+  the prompt, to read and edit before speaking), the prompt's length in characters, and the file's
+  name, type and length.
 - **Voice**: the model and its details, the voice (*auto*, or one of the model's), the language
   (*auto*, or one the model lists) and the speed (0.25 to 4).
-- **Output**: *Speakers*, where the host has an audio output, or *Keep as a clip*, the default
-  where it has none.
-- Speak and Stop, a progress bar over the pieces spoken, the job's status and the choice line.
+- **Output**: *Speakers* or *Keep as a clip*. Where the host has no audio output it keeps clips:
+  picking *Speakers* goes back to the clip, and a line says why.
+- Speak (the prompt, which it leaves in the field, or the text last spoken when the field is empty)
+  and Stop; while it speaks, a progress bar over the pieces; then the job's status and the choice
+  line.
 - **The clip**, once one is kept: a player where the host has one, its URI (`speech://clip/N`) and
   its length, and Forget. Speak keeps one clip at a time: a new one forgets the last.
 - Errors, in red.
@@ -264,6 +279,9 @@ What C0 leaves out, and what it waits for:
 - **No drops**: a file is opened with Open. Dropping one on a window comes with libcvc's SP9.
 - **Prompt files** are plain text and Markdown (UTF-8, or UTF-16 with a byte-order mark). PDF,
   HTML, DOCX, ODT and EPUB come with libcvc's SP11.
+- **In a terminal a long prompt fills Speak's window**: ari draws every line of the field (it does
+  not yet stop at `max_lines:` and scroll, as arigl does), so after Open of a long file, scroll the
+  window (the wheel, or Tab to a control) to reach the controls.
 - **The microphone is picked by index**, since no host lists its capture devices to a document yet.
 - **Fetch** reads at most 1 MiB, from the origins the host allows: the recording passes through
   one of the document's actions, whose memory is 4 MiB, on its way to the service, which takes no

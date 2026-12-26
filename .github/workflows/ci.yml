@@ -24,7 +24,7 @@ name: ci
 #   packages   the ariadne-components recipe (recipes/), built from this checkout into a prefix
 #              beside the packaged hosts and packed, then used as an installed host uses it
 #              (ci/check-packages.sh): the earth by cvc://components/ariadne-components/..., with no
-#              --component-path, and the installed app and its launcher.
+#              --component-path, the installed earth app and its launcher, and the speech launcher.
 #
 # Both run the ari and arigl packages from cvcpkg.org (ci/install-hosts.sh), as a person installs
 # them: the components target the stock, packaged hosts, never a libcvc build.

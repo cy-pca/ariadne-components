@@ -6,9 +6,9 @@ documents. They run in libcvc's stock, packaged hosts (`arigl` in a window, arig
 `ari` in a terminal, and the Ariadne shell, which runs them as its applications) with no compiled
 code and no custom host, so any project built on those hosts can use them.
 
-**Try them live:** https://cy-pca.github.io/ariadne-components/, every component running in
-libcvc's Ariadne shell in your browser (it needs WebAssembly JSPI: Chrome 137, Firefox 153 or
-Safari 27 and later).
+**Try them live:** https://cy-pca.github.io/ariadne-components/, every component but Speech (not on
+the site yet) running in libcvc's Ariadne shell in your browser (it needs WebAssembly JSPI: Chrome
+137, Firefox 153 or Safari 27 and later).
 
 ![The earth as the main screen](docs/img/earth-main-screen.jpg)
 
@@ -24,7 +24,7 @@ Safari 27 and later).
 ```sh
 cvcpkg install ariadne-components --prefix ~/deps    # with the arigl and ari hosts
 ~/deps/bin/earth                                     # an app, through its launcher
-~/deps/bin/arigl --shell ~/deps/share/ariadne-components/apps/catalog.json   # all of them, in the shell
+~/deps/bin/arigl --shell ~/deps/share/ariadne-components/apps/catalog.json   # the catalog in the shell (not Speech yet)
 ```
 
 In another document, an installed component is `cvc://components/ariadne-components/<name>.ari`:
