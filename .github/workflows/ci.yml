@@ -9,12 +9,15 @@ name: ci
 #              Every snapshot is a PNG, checked for a lit globe under a dark sky and kept as the
 #              artifact `screenshots`. Then the documents' own tests: blocks (arigl test). Every
 #              host run writes an Ariadne coverage shard (CVC_ARI_COVERAGE), kept as the artifact
-#              `ari-coverage-shards`.
+#              `ari-coverage-shards`. Then tests/speech.sh: the speech components and their app in
+#              the same hosts, against libcvc's fake speech provider (CVC_SPEECH_FAKE=1), their
+#              pictures with the earth's. It skips, saying why, while cvcpkg's arigl has no speech
+#              service (libcvc's SP0).
 #   ari-coverage
 #              libcvc's reusable document-coverage lane over those shards, gating
-#              components/**/*.ari and apps/**/*.ari (ci/ari_coverage/code_base.txt): the report
-#              in the job's log and summary and the artifact `ari-coverage-html`. Report-only (no
-#              `min:`) for now.
+#              components/**/*.ari and apps/**/*.ari, the speech documents reported apart
+#              (ci/ari_coverage/code_base.txt): the report in the job's log and summary and the
+#              artifact `ari-coverage-html`. Report-only (no `min:`) for now.
 #   web       tests/web.sh: the earth as a web page (arigl-web from cvcpkg.org, the page staged beside
 #              the documents by web/stage.sh) in headless Chromium, its WebGL2 on SwiftShader: the
 #              document set fetched, no page error, the globe drawn (the picture checked and kept).
@@ -56,10 +59,18 @@ jobs:
       - name: Pillow and NumPy (the screenshots' checks)
         run: python3 -m pip install --quiet pillow numpy
       - name: tests/run.sh
+        id: run
         env:
           EARTH_TEST_OUT: ${{ runner.temp }}/out
           CVC_ARI_COVERAGE: ${{ runner.temp }}/aricov
         run: ARI=~/ac-ci/deps/bin/ari ARIGL=~/ac-ci/deps/bin/arigl bash tests/run.sh
+      # Whenever tests/run.sh ran, passed or not: the two test different documents.
+      - name: tests/speech.sh
+        if: ${{ !cancelled() && steps.run.conclusion != 'skipped' }}
+        env:
+          EARTH_TEST_OUT: ${{ runner.temp }}/out
+          CVC_ARI_COVERAGE: ${{ runner.temp }}/aricov
+        run: ARI=~/ac-ci/deps/bin/ari ARIGL=~/ac-ci/deps/bin/arigl bash tests/speech.sh
       - name: Keep the screenshots
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
