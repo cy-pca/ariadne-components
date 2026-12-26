@@ -359,4 +359,8 @@ file's URL and checksum.
   them by `cvcpkg://` at a pinned version, and the host fetches them at run time.
 - `tools/make_sphere.py` makes the sphere mesh, and `tools/render-frames.sh` the terminal frames
   from the scene.
+- `tools/make_icons.py` draws the app's icon (`components/earth/icons/earth-<size>.png`, 16 to
+  256 px) from the atlas and the clouds: the globe over the Atlantic, its sea as the globe draws
+  it, on a transparent background. The component's and the app's `meta.icons` name them, so a
+  shell draws it beside the app's name (*Apps > Earth*, the launcher).
 - The old page's own textures had no licence and are not used.
