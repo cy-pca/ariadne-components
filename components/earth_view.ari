@@ -811,11 +811,18 @@ functions: |
   ; The wheel, logarithmic: a notch takes a tenth off the camera's height over the ground (the
   ; orbit camera takes a tenth off its distance from the centre, which over the globe is the
   ; earth's middle, so near the ground it would dive in), and less toward the clouds, a quarter of
-  ; that from 10 km down, so the last hundred km don't go by in a flick; easing there in about
-  ; 0.12 s; and the drag turns the view by less the lower it is, so the ground under the mouse
-  ; keeps pace. Every tick, in the orbit framings and the zoom framing (whose orbit is about its
-  ; place: the height is measured the same way, from the earth's middle). The camera's own glide
-  ; is off (zoom_tau 0), so each notch lands at once and is read here as a ratio.
+  ; that from 10 km down, so the last hundred km don't go by in a flick; and the drag turns the
+  ; view by less the lower it is, so the ground under the mouse keeps pace. Every tick, in the
+  ; orbit framings. The camera's own glide is off there (zoom_tau 0), so each notch lands at once
+  ; and is read here as a ratio, and the height it asks for is written at once too: the camera has
+  ; drawn its own step by then, and easing back from the height before read as a jump back at
+  ; every notch. (The zoom framing's orbit is about its place, its distance the height near enough,
+  ; so its wheel is the camera's own, gliding. A notch size the camera takes from state would let
+  ; both glide at this pace: reported on ws:libcvc.)
+  ; A notch's share of the orbit camera's tenth at KM over the ground: all of it from 300 km up, a
+  ; quarter from 10 km down, by the height's logarithm between.
+  (defun earth-notch-share (km)
+    (math.clamp (/ (math.log (/ km 10.0)) (math.log 30.0)) 0.25 1.0))
   (defun earth-wheel (fr)
     (set d (num "viewers.main.camera.orbit.distance" 3.45))
     (set dw (num "fx.zoom_d" -1.0))
@@ -833,11 +840,13 @@ functions: |
         ; a notch's share of the height: all of the orbit camera's tenth from 300 km up, a
         ; quarter of it (2.6%) from 10 km down, by the height's logarithm between, so the last
         ; hundred km down to the clouds take about 110 notches, not 37
-        (set km (* hw 6378.137))
-        (set share (math.clamp (/ (math.log (/ km 10.0)) (math.log 30.0)) 0.25 1.0))
+        (set share (earth-notch-share (* hw 6378.137)))
         (set goal (math.clamp (* (num "fx.zoom_goal" hw) (if moved (math.pow (/ d dw) share) 1.0)) hmin 300.0))
-        (set k (- 1.0 (math.pow (math.e) (- 0.0 (/ dt 0.12)))))
-        (set h (* hw (math.pow (/ goal hw) k)))
+        ; a notch lands at its height at once. The orbit camera has drawn its own step already (a
+        ; tenth of its distance from the earth's middle, far below the ground low down), and an
+        ; ease from the height before it back to the goal read as the view jumping back and
+        ; starting over at every notch.
+        (set h (if moved goal (* hw (math.pow (/ goal hw) (- 1.0 (math.pow (math.e) (- 0.0 (/ dt 0.12))))))))
         (set h (if (< (math.abs (math.log (/ goal h))) 0.002) goal h))
         (state-set "fx.zoom_goal" (str goal))
         (if (or moved (> (math.abs (- h hw)) (* 1e-6 hw)))
@@ -875,8 +884,9 @@ functions: |
   (defun earth-camera ()
     (set sun (float (state-get "earth.sun")))
     (set framing (state-get "earth.framing"))
-    ; the wheel's notches land at once, for earth-wheel; it takes the new distance as its start
-    (state-set "viewers.main.camera.settings.zoom_tau" "0")
+    ; the wheel's notches land at once, for earth-wheel, which takes the new distance as its start;
+    ; in the zoom framing the camera's own glide does the zoom
+    (state-set "viewers.main.camera.settings.zoom_tau" (if (= framing "zoom") "0.12" "0"))
     (state-set "fx.zoom_d" "-1")
     (state-set "fx.drag" "")
     (state-set "viewers.main.camera.settings.mouse_sensitivity" "0.25")
@@ -947,8 +957,9 @@ on_tick: |
     (if (and scene (>= ticks 3) (= (state-get "earth.framing") "moon"))
       (begin (earth-moon-view "main" 1.0 fr) (earth-moon-view "terminal" 1.55 fr)) #f)
     ; the wheel's zoom, logarithmic over the ground and slower toward the clouds, in the orbit
-    ; framings and the zoom framing
-    (if (and scene (>= ticks 4)
+    ; framings (the zoom framing's is the orbit camera's own, gliding: its distance is the height
+    ; near enough, so its notches are already logarithmic over the ground)
+    (if (and scene (>= ticks 4) (not (= (state-get "earth.framing") "zoom"))
              (not (= (state-get "earth.framing") "moon")) (= (state-get "viewers.main.camera.mode") "0"))
       (earth-wheel fr) #f)
     ; the clipping range and the clouds by the camera's height, every sixth tick
@@ -1620,28 +1631,26 @@ tests:
             "back out, the near plane by the height again")
 
 
-  # ... and toward the clouds, a quarter of that: low over a place in the zoom framing (whose wheel
-  # is the same), a notch of the orbit camera's tenth takes 0.9^0.25 of the height.
+  # ... and toward the clouds, a quarter of that: a notch's share of the tenth is all of it from
+  # 300 km up and a quarter from 10 km down. The zoom framing's wheel is the orbit camera's own,
+  # gliding; the orbit framings' notches land at once, for earth-wheel.
   the_wheel_slows_toward_the_clouds: |
     (defun ticks (n) (set g (+ (int (state-get "earth.ticks")) n)) (while (< (int (state-get "earth.ticks")) g) (sleep 0.05)))
     (defun posed () (while (not (= (state-get "fx.camera") (earth-camera-signature))) (sleep 0.05)) (ticks 3))
-    (defun f (k) (float (state-get k)))
-    (state-set "earth.spin" "0")
+    (defun near (a b tol what) (assert (< (math.abs (- a b)) tol) (string.join (list what (str a) "not" (str b)) " ")))
+    (near (earth-notch-share 300.0) 1.0 1e-9 "300 km:")
+    (near (earth-notch-share 5000.0) 1.0 1e-9 "5000 km:")
+    (near (earth-notch-share 10.0) 0.25 1e-9 "10 km:")
+    (near (earth-notch-share 2.0) 0.25 1e-9 "2 km:")
+    (near (earth-notch-share 50.0) (/ (math.log 5.0) (math.log 30.0)) 1e-9 "50 km:")
     (state-set "earth.place" "-43.5,170.5")
-    (state-set "earth.altitude" "6")
     (state-set "earth.framing" "zoom")
     (posed)
-    (ticks 3)
-    (set h0 (f "fx.zoom_goal"))
-    (assert (< (* h0 6378.137) 10.0) (string.join (list "under 10 km:" (str (* h0 6378.137)) "km") " "))
-    (state-set "viewers.main.camera.orbit.distance" (str (* 0.9 (f "viewers.main.camera.orbit.distance"))))
-    (ticks 2)
-    (assert (< (math.abs (- (f "fx.zoom_goal") (* h0 (math.pow 0.9 0.25)))) 1e-9)
-            (string.join (list "a quarter of the tenth:" (state-get "fx.zoom_goal") "not" (str (* h0 (math.pow 0.9 0.25)))) " "))
+    (assert (= (state-get "viewers.main.camera.settings.zoom_tau") "0.12") "the zoom framing's wheel glides")
     (state-set "earth.framing" "center")
     (state-set "earth.place" "")
-    (state-set "earth.altitude" "1500")
     (posed)
+    (assert (= (state-get "viewers.main.camera.settings.zoom_tau") "0") "the orbit framings' notches land at once")
 
   # The controls (Earth > Settings, in a shell Apps > Earth > Settings; its settings page in a
   # shell): it opens over the scene,
