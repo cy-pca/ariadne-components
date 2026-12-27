@@ -278,13 +278,13 @@ piece of text as a tone, 0.06 s a character with 0.2 s of quiet after it.
 
 | # | Gap | Proposal |
 |---|---|---|
-| G1 | Video files' sound | SP1's decoder opens a file for its audio only and takes MP4/M4A, MOV, WebM and MKV as well as the sound formats; SP4 does the same with `decodeAudioData` and says which file a browser can't decode. Tests with fixtures of each |
+| G1 | Video files' sound | **Done natively in SP1:** cvcMedia's decoder (`register_speech_decoder`, in arigl, ariglx and ari-media) opens a recording for its sound alone: MP3, Ogg, Opus, FLAC, AAC/M4A, and MP4, MOV, MKV and WebM, checked with real speech in each. `ari`, with no FFmpeg, reads WAV only. SP4 still has to do the same with `decodeAudioData` |
 | G2 | The microphone list | A verb, for example `(stream-capture-devices)` → `{audio video}`, in every host that captures; arigl's own `<prefix>.mic.devices` stays for its window |
 | G3 | Saving text a document made (a transcript, subtitles) | `save-url` takes http(s), file, cvc and state URLs and refuses `data:` and `speech:`; `state:` has no handler in any stock host; `data-save` writes only beside the calling document. A `save-text` verb (name, text, MIME), a save dialog natively and a download in a page |
 | G4 | Saving a clip | `save-url` refuses `speech://`: let it take URI schemes the app registered |
 | G5 | How long a prompt will take to speak | `speech.models` gives each TTS model a measured `chars_per_second` (or the provider reports it after the first piece) |
 | G6 | Drops, and documents for the prompt | SP9 and SP11, as planned |
-| G7 | Showing a picked file | A URI for a picked file (`picked://N`, readable only by the app that holds the handle), or `video:`/`audio:` taking a handle |
+| G7 | Showing a picked file | **Done natively in SP1:** `file-pick` gives each file a `uri`, `picked://N/<name>`, which the app's `picked` scheme reads while it holds the handle (a `video:` or `audio:` widget, `speech.transcribe`). A page's picked file has none yet |
 | G8 | Speech in `arigl --terminal` (L1) | Register the speech forms there, or in `AppRuntime` for every host; fix the spec's "Registered" line |
 | G9 | Telling an SP0 host apart (L2) | The release with SP0 above 4.0.23, and speech listed in `ari info` and `arigl info` |
 | G10 | A document-level speech test in libcvc (L3) | A `.ari` with a `tests:` block under `ari test` and `arigl test` with the fake: job keys, mirrors, `speech-listen` on a capture tone, a clip in `audio:` |
@@ -305,7 +305,7 @@ G8, G9, G12, G13, G17 and G19 are follow-ups to SP0 itself; the rest join the ro
 | Phase | What | Needs |
 |---|---|---|
 | C0 | Both components and the app against the fake provider: Transcribe with the mic (its own stream, where the host captures) and WAV recordings (file, URL, clip), Speak with typed and text prompts to a clip everywhere and to the speakers where there is an output; the tests of §7, the launchers and `docs/speech.md` | SP0; tested locally on an SP0 build until a release carries it |
-| C1 | Real speech on the desktop: `docs/speech.md`'s install line (`cvcpkg install audio-cpp-cuda audio-cpp-model-...`), other sound formats and video files, a video shown beside its transcript | SP1, G1, G7 |
+| C1 | Real speech on the desktop: `docs/speech.md`'s install line (`cvcpkg install audio-cpp-cuda audio-cpp-model-...`), other sound formats and video files, a video shown beside its transcript. **Built** on SP1's branch (`feat/speech-sp1`): the native provider runs whisper.cpp and audio.cpp; Transcribe opens sound and video files and plays the file above its transcript, a segment's row seeking it; real-engine tests in both components and `tests/speech.sh`'s `SPEECH_PREFIX` lane | SP1, G1, G7 |
 | C2 | Save as text and as subtitles; save a clip | G3, G4, G16 |
 | C3 | The web page: its own config, the browser or the server provider | SP4 or SP2 |
 | C4 | Drops and documents | SP9, SP11 |

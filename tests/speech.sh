@@ -3,6 +3,7 @@
 #
 #   ARIGL=/path/to/arigl ARI=/path/to/ari tests/speech.sh      # default: arigl and ari on PATH
 #   ARI_OLD=/path/to/ari tests/speech.sh                        # also 2 with an ari without SP0
+#   SPEECH_PREFIX=/path/to/deps tests/speech.sh                 # also 8, with the real engines
 #
 # The documents are components/speech_transcribe.ari, components/speech_speak.ari and
 # apps/speech/main.ari. They need libcvc's speech service (SP0): a host whose `info --functions`
@@ -30,13 +31,20 @@
 #  5. with the fake provider, each document's tests: block in arigl test, then in ari test;
 #  6. arigl test without it: the same tests on a host with the service and no provider;
 #  7. snapshots with the fake provider: each component in an arigl window (a PNG), and in ari
-#     (its text checked, and drawn as a PNG).
+#     (its text checked, and drawn as a PNG);
+#  8. with the real engines (libcvc's native provider, SP1), where SPEECH_PREFIX names a cvcpkg
+#     prefix with whisper-cpp, audio-cpp and a model of each (docs/speech.md, *Real speech*):
+#     Transcribe's and Speak's tests in arigl test, each of their real-engine tests reaching its
+#     end ("speech-native-ran: ..."). Skipped, saying why, without it.
+# Every run but 8's has the native provider off (CVC_SPEECH_NATIVE=0), so engines installed beside
+# a host change nothing in them.
 #
 # Outputs (reports, logs, pictures) go to $EARTH_TEST_OUT, as tests/run.sh's do, each named
 # speech-*. With CVC_ARI_COVERAGE=DIR every host run writes its document coverage there. From Git
 # Bash on Windows give ARI, ARIGL and ARI_OLD as POSIX paths (/c/...), and PYTHON=/path/to/python
 # where python3 is missing or the Store's stub.
 set -uo pipefail
+export CVC_SPEECH_NATIVE=0
 
 # shellcheck source=tests/lib.sh
 . "$(dirname "$0")/lib.sh"
@@ -316,6 +324,24 @@ if [ -n "$ari_speech" ]; then
   term speech-ari-speak "$ARI" components/speech_speak.ari CVC_SPEECH_FAKE=1
   check "ari snapshot, the fake provider: Speak and the fake model" "$out/speech-ari-speak.txt" \
     "Speak" "fake-tts"
+fi
+
+# --- 8. the real engines ------------------------------------------------------------------------
+
+# SPEECH_PREFIX: a cvcpkg prefix (or several, as CVC_SPEECH_PREFIX takes them) with the engines and
+# their models. The first request starts each engine and loads its model, hence the long timeout.
+if [ -z "${SPEECH_PREFIX:-}" ]; then
+  skip "speech: the real engines: set SPEECH_PREFIX to a cvcpkg prefix with whisper-cpp, audio-cpp and a model of each"
+else
+  for n in transcribe speak; do
+    doc_test "speech-test-arigl-native-$n" "arigl test, the real engines: components/speech_$n.ari" \
+      env -u CVC_SPEECH_FAKE CVC_SPEECH_NATIVE=1 CVC_SPEECH_PREFIX="$SPEECH_PREFIX" \
+      "$ARIGL" test --width 640 --height 480 --timeout 600 "components/speech_$n.ari"
+  done
+  ran speech-test-arigl-native-transcribe "arigl test, the real engines: Transcribe's test of them" \
+    "speech-native-ran: transcribe hears_speech_for_real"
+  ran speech-test-arigl-native-speak "arigl test, the real engines: Speak's test of them" \
+    "speech-native-ran: speak speaks_for_real"
 fi
 
 finish

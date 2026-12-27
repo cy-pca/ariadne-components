@@ -7,10 +7,11 @@ prompt, or a text file, aloud through the speakers or into a clip. In both the u
 model, and each request shows which provider ran it, where, and why.
 
 They stand on libcvc's speech service, SP0
-([transfix/libcvc#2068](https://github.com/transfix/libcvc/pull/2068)), and no released host has
-it yet: in every host so far they load, say the host has no speech service, and grey their
-controls out. SP0's one provider is a fake one for tests (below, *Trying it*); real engines come
-after it (*Real speech*). This is the components' first phase, C0: what it leaves out is under
+([transfix/libcvc#2068](https://github.com/transfix/libcvc/pull/2068)), and its engines on this
+device, SP1: whisper.cpp hears and audio.cpp speaks, each run by the host from cvcpkg packages
+(*Real speech*). No released host has either yet: in every host so far the components load, say
+the host has no speech service, and grey their controls out. A fake provider for tests needs no
+engine (*Trying it*). This is the components' second phase, C1: what is still left out is under
 *Limits*.
 
 | | |
@@ -19,7 +20,7 @@ after it (*Real speech*). This is the components' first phase, C0: what it leave
 | `components/speech_speak.ari` | Speak: the prompt, the model, voice, language and speed, the output, and the last clip kept |
 | `apps/speech/main.ari` | the Speech app: both, each in its own window, with a View menu that opens either again |
 | `bin/speech`, `bin/speech.cmd` | the launcher (POSIX sh; Windows cmd) |
-| `tests/speech.sh`, `tests/fixtures/two_sounds.wav` | the tests, against the fake provider ([development.md](development.md#speech)); `tools/make_speech_fixture.py` makes the recording |
+| `tests/speech.sh`, `tests/fixtures/two_sounds.wav` | the tests, against the fake provider and, where the engines are installed, the real ones ([development.md](development.md#speech)); `tools/make_speech_fixture.py` makes the recording |
 
 ## Running it
 
@@ -28,6 +29,7 @@ bin/speech                                          # arigl: both windows on the
 bin/speech --terminal                               # ari, in the terminal: no microphone
 bin/speech --backend tvision                        # the same, with tvision
 bin/speech --net-allow https://example.org          # Fetch may reach that origin
+CVC_SPEECH_PREFIX=~/deps bin/speech                 # the engines and models installed in ~/deps
 CVC_SPEECH_FAKE=1 bin/speech --no-saved-settings    # libcvc's fake provider, to try it
 ```
 
@@ -66,15 +68,18 @@ One window, top to bottom:
     test tone), Mute, Start and Stop, and the listener's status, with a note when no sound has
     come in a few seconds after Start. What is being said shows as a partial line under the text,
     and becomes a final line as each phrase ends.
-  - *Recording*: Open (a WAV file), a URL and Fetch where the host has a network, and the
-    recording's name, type and size.
+  - *Recording*: Open (a sound or video file: WAV, MP3, Ogg, Opus, FLAC, AAC/M4A, MP4, MOV, MKV
+    or WebM), a URL and Fetch where the host has a network, and the recording's name, type and
+    size.
 - **Model**: *auto* or a model a provider here has, a line with the model's details (where it
   runs, its tier, its size where the provider gives one, and whether it is installed), the
   language (*auto*, which sends none, or one the model lists), and the choice line: the provider,
   where it ran, the model and why.
-- **Transcript**: the text, a progress bar and Stop while a recording is read, the job's status
-  (a failure is shown once, as the error), and the segments, each with its start, its end
-  (`M:SS.T`) and its text.
+- **Transcript**: the file opened, playing above it where the host has a player (a video with its
+  picture, a sound with the player's controls only); the text, a progress bar and Stop while a
+  recording is read, the job's status (a failure is shown once, as the error), and the segments,
+  each with its start, its end (`M:SS.T`) and its text. A click on a segment plays the file from
+  its start.
 - Errors, in red; Copy (where the host has a clipboard) and Clear.
 
 A model the user picks is the host's choice for every document (`speech.prefs`), kept across runs
@@ -140,20 +145,41 @@ service when `arigl info --functions` (or `ari info --functions`) lists `speech.
 
 ## Real speech
 
-The engines and their models are cvcpkg packages already: `audio-cpp` (`audio-cpp-cuda` with CUDA)
-and `whisper-cpp` (`whisper-cpp-cuda`), with a package for each model (`audio-cpp-model-...`,
-`whisper-cpp-model-...`):
+The engines and their models are cvcpkg packages: `whisper-cpp` (`whisper-cpp-cuda` with CUDA) to
+hear, `audio-cpp` (`audio-cpp-cuda`) to speak, and a package for each model
+(`whisper-cpp-model-...`, `audio-cpp-model-...`). Install them beside the host, or anywhere:
 
 ```sh
-cvcpkg install audio-cpp audio-cpp-model-kokoro-82m-q8-0 --prefix ~/deps
-cvcpkg install whisper-cpp whisper-cpp-model-base-en --prefix ~/deps
+cvcpkg install whisper-cpp-cuda whisper-cpp-model-large-v3-turbo-q5-0 --prefix ~/deps
+cvcpkg install audio-cpp-cuda audio-cpp-model-kokoro-82m-q8-0 --prefix ~/deps
+# without CUDA:
+cvcpkg install whisper-cpp whisper-cpp-model-base-en audio-cpp audio-cpp-model-kokoro-82m-q8-0 --prefix ~/deps
 ```
 
-`audio-cpp-cuda` needs cvcpkg 2.5.20 or later. No host uses them yet: libcvc's roadmap makes
-audio.cpp the engine on this device in SP1, and puts whisper.cpp behind the same service in SP7.
-Until a release has SP1, a host's only provider is the fake one, and without it the components say
-*No speech provider here*. The `ariadne-components` package depends on no engine or model: each
-component asks the host what it can do (`speech.caps`, `speech.models`).
+`whisper-cpp-cuda` needs cvcpkg 2.5.18 or later and `audio-cpp-cuda` 2.5.20 or later. A host with
+SP1 has the `native` provider, *this device*, when it finds an engine with a model: it looks in
+the prefixes `CVC_SPEECH_PREFIX` names (`;` between them on Windows, `:` elsewhere), then in its
+own cvcpkg prefix, and takes each engine from the first that has it and models from all. Each engine is a program of its own, `whisper-server` and `audiocpp_server`,
+which the host starts on the first request, listening on this machine only, and stops when it has
+been idle for five minutes or the host ends; their logs are in the system's temporary folder,
+under `cvc-speech`. `speech.caps` says which engine and prefix it found, and whether it runs on
+the GPU.
+
+- **Models** are named by their packages: `whisper-cpp-model-large-v3-turbo-q5-0` is
+  `large-v3-turbo-q5-0`, `audio-cpp-model-kokoro-82m-q8-0` is `kokoro-82m-q8-0`. *auto* is, to
+  hear, `large-v3-turbo` with CUDA and the smallest model without it; to speak, the first voice
+  model installed, Kokoro first. The `.en` models hear English only, and say so.
+- **Voices**: Kokoro (`af_heart`, `bm_george` ... in eight languages), Kitten TTS, Supertonic
+  (`M1` to `F5`), Pocket TTS (`alba`) and Qwen3-TTS CustomVoice (`vivian`, `ryan` ...) have
+  built-in voices; Chatterbox and VoxCPM2 speak in their own.
+- **Live**: the microphone's speech is cut at its pauses, and each phrase is sent to
+  whisper-server as it ends, with a partial line every second while it goes on.
+- **Formats**: arigl, ariglx and ari-media decode a recording that is not WAV, or a video's
+  sound, with cvcMedia's FFmpeg before sending it on; `ari`, which has no FFmpeg, reads WAV only.
+
+`CVC_SPEECH_NATIVE=0` in the host's environment turns the provider off. The `ariadne-components`
+package depends on no engine or model: each component asks the host what it can do
+(`speech.caps`, `speech.models`).
 
 ## Trying it: the fake provider
 
@@ -265,17 +291,18 @@ Transcribe transcribes it (`apps/speech/main.ari`).
 
 ## Limits
 
-What C0 leaves out, and what it waits for:
+What C1 leaves out, and what it waits for:
 
-- **Recordings are WAV only** (8-, 16-, 24- or 32-bit PCM, or 32-bit float; the channels
-  averaged), up to 512 MiB. Any other file ends with `failed: ... is not a WAV file`. Other sound
-  formats, and video files' sound, come with libcvc's decoder (SP1).
+- **Recordings** are WAV (8-, 16-, 24- or 32-bit PCM, or 32-bit float; the channels averaged)
+  everywhere, up to 512 MiB, and in arigl, ariglx and ari-media also the other sound formats and
+  video files FFmpeg reads, up to four hours of sound. A host without cvcMedia's decoder (`ari`,
+  a page) ends any other file with `failed: ... is not a WAV file`.
 - **No saving**: no Save as text or as subtitles, and no Save as WAV for a clip. libcvc has no verb
   yet that saves a document's text where the user chooses (`data-save` writes only beside the
   document), and `save-url` refuses `speech://`. Copy takes the transcript out. A clip lives in
   the host's memory (at most 64 of them, 256 MiB in all) until it is forgotten or the app ends.
-- **No video preview**, and no seeking a video by its segments: a picked file has no URI a `video:`
-  player can open.
+- **The player** plays a file opened with Open, natively: a page's picked file has no URI the
+  player reads (`picked://` is native only), nor has a fetched recording.
 - **No drops**: a file is opened with Open. Dropping one on a window comes with libcvc's SP9.
 - **Prompt files** are plain text and Markdown (UTF-8, or UTF-16 with a byte-order mark). PDF,
   HTML, DOCX, ODT and EPUB come with libcvc's SP11.

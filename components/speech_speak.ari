@@ -7,8 +7,11 @@
 # It runs on libcvc's speech service (ARIADNE_SPEC.md, "Speech"): speech.say-start speaks, as a
 # job whose keys are under speak.job, and speech.text-of-start reads a file's text, under
 # speak.file. A host without that service (a libcvc before SP0, or arigl --terminal) loads it
-# and says so; every speech control is then greyed. In SP0 the only provider is the fake one
-# (CVC_SPEECH_FAKE=1 in the host's environment), which speaks each piece as a tone.
+# and says so; every speech control is then greyed. The engines are libcvc's native provider
+# (SP1): audio.cpp's server, run on this device from the host's cvcpkg prefix (or the prefixes in
+# CVC_SPEECH_PREFIX), with the audio-cpp-model-* packages installed there (Kokoro, Kitten,
+# Supertonic, Pocket, Chatterbox, Qwen3-TTS, VoxCPM2; docs/speech.md). A host whose environment
+# holds CVC_SPEECH_FAKE=1 also has SP0's fake provider, for tests: it speaks each piece as a tone.
 #
 #   arigl run components/speech_speak.ari            # alone, in a window
 #   ari run components/speech_speak.ari              # in a terminal: to a clip only
@@ -189,7 +192,7 @@ functions: |
           (speech.models "tts")
           (state-set "speak.no_speech"
                      (if (= (sp-get "speech.caps.providers") "")
-                       "No speech provider here (engines come with SP1; CVC_SPEECH_FAKE=1 adds the test one)"
+                       "No speech provider here: install audio.cpp and a voice model with cvcpkg (docs/speech.md)"
                        ""))
           (state-set "speak.model" (if (= (sp-get "speech.prefs.tts_model") "") "auto" (state-get "speech.prefs.tts_model")))
           (sp-model-options)
@@ -478,6 +481,40 @@ tests:
     (is "speech.provider" "fake")
     (is "speech.where" "this device")
     (print "speech-fake-ran: speak speaks_to_a_clip")
+
+  # Real engines (libcvc's native provider, SP1): the first text to speech model here speaks two
+  # sentences to a clip, one piece each, about a second or more of speech. Only where the host
+  # has one, and not the fake (which auto might pick). The first run starts the engine and loads
+  # the model, so the wait is long, a second a check.
+  speaks_for_real: |
+    (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" v) " ")))
+    (defun spoken () (and (= (state-get "speak.job.busy") "0") (= (state-get "speak.job.taken") (state-get "speak.job.pid"))))
+    (if (not (has? "speech.caps")) (return nil))
+    (set n 0)
+    (while (and (< n 100) (not (= (state-get "speak.ready") "1"))) (sleep 0.05) (set n (+ n 1)))
+    (assert (= (state-get "speak.ready") "1") "speak.ready: the first tick never came")
+    (if (not (string.contains (or (state-get "speech.caps.providers") "") "native")) (return nil))
+    (if (string.contains (or (state-get "speech.caps.providers") "") "fake") (return nil))
+    (if (= (length (or (state-data-get "speech.models.tts") (list))) 0) (return nil))
+    (set was (list (state-get "speak.output") (state-get "speak.model") (state-get "speak.voice")))
+    (state-set "speak.output" "clip")
+    (state-set "speak.model" "auto")
+    (state-set "speak.voice" "auto")
+    (sp-speak "Hello there. How are you today?")
+    (set n 0)
+    (while (and (< n 120) (not (spoken))) (sleep 1.0) (set n (+ n 1)))
+    (state-set "speak.output" (nth was 0))
+    (state-set "speak.model" (nth was 1))
+    (state-set "speak.voice" (nth was 2))
+    (is "speak.error" "")
+    (is "speak.job.status" "done")
+    (set r (state-data-get "speak.job.result"))
+    (assert (= (get-attr r "pieces") 2) (str-concat "pieces: " (get-attr r "pieces")))
+    (assert (> (get-attr r "duration") 1.0) (str-concat "duration: " (get-attr r "duration")))
+    (assert (string.starts-with (state-get "speak.clip") "speech://clip/") (state-get "speak.clip"))
+    (is "speech.provider" "native")
+    (print (str-concat "speech-native-ran: speak speaks_for_real (" (get-attr r "model") ", "
+                       (get-attr r "voice") ", " (sp-seconds (get-attr r "duration")) " s)"))
 
   a_new_clip_forgets_the_last: |
     (defun is (k v) (assert (= (state-get k) v) (string.join (list k "is" (str (state-get k)) "not" v) " ")))
