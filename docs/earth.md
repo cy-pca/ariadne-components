@@ -117,11 +117,24 @@ python3 tools/eclipses.py 2027 2031      # the eclipses by this ephemeris, solar
 
 **The zoom.** The mouse wheel's zoom is logarithmic over the ground: each notch takes a tenth off the
 camera's height above the ellipsoid from 300 km up, and less toward the clouds, a quarter of that
-(2.6%) from 10 km down, so the last hundred kilometres take about 110 notches, not 37, each landing
-at once. The zoom framing's wheel is the orbit camera's own, gliding: its distance is the height
-near enough, so its notches are a tenth of it at any height. The drag turns the view by less the
-lower the camera is, so the ground under the mouse keeps pace. The wheel stops 2 km up, under the
-low clouds (2.5 km).
+(2.6%) from 10 km down, so the last hundred kilometres take about 110 notches, not 37. The drag
+turns the view by less the lower the camera is, so the ground under the mouse keeps pace. The wheel
+stops 2 km up, under the low clouds (2.5 km), and 300 earth radii out.
+
+- **Where libcvc's camera takes its notch size from the document** (the capability
+  `camera.zoom_step`, transfix/libcvc#2140, in the release after 4.0.24): the camera's own glide
+  does the whole zoom, in every framing, and the earth sizes each notch to the height it is at,
+  writing the camera's `settings.zoom_step` as the height changes. The camera scales its distance
+  from the orbit's centre by it: the distance that puts the eye a notch lower over the one that
+  puts it where it is, along the same line (`orbit-distance-for`). About the earth's middle that
+  is (R + q h) / (R + h), q = 0.9 to the notch's share and R the ground's radius under the eye:
+  2 km up, about 1 - 8e-6. About a place (the zoom framing) it is nearly q. The last notch above
+  the floor lands on it; a notch in from the floor dips under it and is held back, the only time
+  the earth writes the camera's distance.
+- **On an older libcvc:** in the orbit framings each notch lands at once and the earth writes the
+  height it asks for at once too. The zoom framing's wheel is the orbit camera's own, gliding: its
+  distance is the height near enough, so its notches are a tenth of it at any height.
+
 The controls' *Camera height* is that height: over the WGS 84 ellipsoid (sea level, not the hills
 and mountains), on the line from the earth's centre to the eye, to a tenth of a km below 100 km and
 in whole km above.
