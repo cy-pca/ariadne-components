@@ -9,6 +9,7 @@
       "tagline": "The earth and the moon under the sun, where they are now.",
       "summary": "NASA's Blue Marble lit for the date and the UTC time, the sun glinting on the oceans, ETOPO 2022's relief and sea depth bump-mapped, the cities' lights on the night side, two layers of clouds (today's from NASA GIBS where the network reaches it, else the last packaged days), the glow of the atmosphere, the sun in the sky, and the moon where it is, in its phase, its shadow falling on the earth when it hides the sun. It runs as an app's main screen or in a viewer window, and zooms in low over a place.",
       "document": "components/earth_view.ari",
+      "zone_args": true,
       "app": "apps/earth/main.ari",
       "cvc": "cvc://components/ariadne-components/earth_view.ari",
       "hero": {
@@ -179,6 +180,14 @@
           "seconds a turn: 86400 real time (the default), 120 two minutes a turn, 0 still"
         ],
         [
+          "--no-turn",
+          "the earth holds still, for the mouse alone to turn, and the sun, the moon and the stars go round it"
+        ],
+        [
+          "--clock / --clock-face",
+          "a clock: the camera over the time zone's meridian (--utc-offset H; the page passes the browser's), the daylight telling the time there; and its face"
+        ],
+        [
           "--framing F",
           "center, right, left, close, sunrise, system, zoom or moon"
         ],
@@ -195,8 +204,8 @@
           "the water's transparency, percent: 0 real sea water, opaque; the sea floor shows through as it rises; 100 takes the water away"
         ],
         [
-          "--relief X / --grid",
-          "the relief shading's exaggeration (18); lines of latitude and longitude"
+          "--relief X / --grid / --grid-labels",
+          "the relief shading's exaggeration (18); lines of latitude and longitude, and their degrees"
         ],
         [
           "--from T1 --to T2 / --at F",

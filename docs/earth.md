@@ -83,6 +83,11 @@ Settings*), its settings page, or a program's `state-set`):
 |---|---|---|
 | `--time T` | the moment shown, seconds since 1970 UTC | now |
 | `--spin S` | seconds a turn: 86400 is real time; 120 two minutes a turn (the clock then runs 720 times as fast, the sun and the moon with it); 0 holds it | 86400 |
+| `--turn`, `--no-turn` | whether the earth turns with the time under a still camera (the controls' *Turn with the time*). Off, it holds still where it is, for the mouse alone to turn, and the sun, its light, the moon and the stars go round it as the time runs; the camera's up is then the earth's axis, so north stays up and a drag across turns the view along the parallels | on |
+| `--clock` | a clock: the earth held still with the camera over the time zone's meridian (15° an hour from Greenwich's), so the daylight on it tells the time there; turning it on sets the time shown to now, at real time | off |
+| `--utc-offset H` | the clock's time zone, in hours from UTC: `-6`, `5.5`, or `-0600` as `date +%z` gives it (the controls' *Time zone*). `bin/earth` passes the host's, and the site's pages the browser's; the shell opens apps without arguments, so there it starts at UTC | UTC |
+| `--zone NAME` | the zone's name on the clock's face (`CST`, `America/Chicago`), while the zone is `--utc-offset`'s | none |
+| `--clock-face` | the clock's face (the controls' *Clock face*, with the clock on): a window with the time in the zone, the date there, the zone, UTC, and the sun's height over the point under the camera | off |
 | `--clouds`, `--no-clouds` | the cloud layers | on |
 | `--weather S` | seconds a day of the clouds' weather takes; 0 holds it | 60 |
 | `--tiers`, `--no-tiers` | level of detail: the relief tiers, finer tiles of the ground low over it, fetched from cvcpkg the first time the view wants them, where the host's network reaches `https://cvcpkg.org`: the ground's, the sea floor's or the see-through sea's, as `--sea` has it | on |
@@ -91,7 +96,8 @@ Settings*), its settings page, or a program's `state-set`):
 | `--transparency P` | the water's transparency, percent (the controls' *Water transparency*): 0 is real sea water, opaque, as photographs of the earth show it, with only the shallowest shelves pale through it; as it rises the sea floor shows through deeper (light reaches 12 m at 0, about 136 m at 50, kilometres past 80); 100 takes the water away: the floor at its depth, coloured by it (teal shelves, blue slopes, the abyssal plains deep blue, the trenches violet) | 0 |
 | `--sea S` | a shortcut for `--transparency`: `ocean` 0, `glass` 60, `floor` 100 | none |
 | `--relief X` | how many times the shading exaggerates the land's relief (the sea floor's a third of it; 0 shades it flat). The ground's shape is true scale either way | 18 |
-| `--grid`, `--no-grid` | lines of latitude and longitude: every 30° from afar, then 10, 5, 1 and 0.5 as the camera comes closer, a pixel wide; the equator and the prime meridian stronger | off |
+| `--grid`, `--no-grid` | lines of latitude and longitude: every 30° from afar, then 10, 5, 1 and 0.5 fading in as the camera comes closer, a pixel wide; the equator and the prime meridian stronger | off |
+| `--grid-labels` | with the grid, the lines' degrees where they cross the middle of the view (the controls' *Coordinates*): the parallels' up the meridian there, the meridians' along the parallel, at a spacing of the grid's that puts about six lines across the ground in view. Those behind the limb, or near it, are hidden | off |
 | `--moon`, `--no-moon` | the moon | on |
 | `--moon-distance D` | the moon's distance as drawn: `true`, where it is (56 to 64 earth radii) at its real size, so it is seldom in view; or a number of earth radii, drawn that close and 1.8 times its size (`10` keeps it in view). Its shadow always comes from the real distances | `true` |
 | `--sun DEG` | where the camera is: the angle at the earth from the sun round to it. 0 lights the whole face, 90 puts the terminator down the middle, 180 looks at the night side | 30 |
@@ -187,6 +193,20 @@ granted by a shell or a host that wants to let it ask).
     sub-solar meridian faces it. Everything is written as node `matrix` keys, because the DSL
     has no `atan2` or `asin` yet.
   - `--sun` and `--framing` move the camera, not the sun.
+  - Held still (`--no-turn`, or the clock), the earth keeps the frame it had as it stopped, and
+    the sun goes round it instead: the light's direction, the sun's disc and glare, the moon, its
+    shadow and the stars are each put where they are from the earth, so the daylight on the
+    ground is the same as when it turns. The cameras' up is then the earth's axis (libcvc's orbit
+    camera counts its angles about its `up`), so north stays up and a drag across turns the view
+    along the parallels; nothing writes the camera each tick, so a drag is the mouse's alone.
+    Turning again, each camera goes where it was over the ground, and the sun where it stands.
+  - The clock puts the camera over the time zone's meridian, about the earth's axis, as it starts
+    and as the zone or the framing changes. A document has no local time zone (the DSL's
+    `time-now` is UTC), so the zone is an argument: `bin/earth` gives the host's (`date +%z`,
+    `date +%Z`), and the site's earth pages the browser's (`getTimezoneOffset`, `Intl`).
+- **The grid's coordinates** are scene labels (libcvc's `label:`), a pool of 16 in a group that
+  turns with the ground, placed again as the middle of the view moves. A label is drawn over
+  everything, so one whose point is behind the limb, or near it, is hidden.
 - **The globe's texture is an atlas** (`components/earth/textures/earth_atlas.jpg`,
   `tools/make_textures.py`).
   - The day map fills its top half. Below it, at the same resolution, are the ocean mask (red),

@@ -35,6 +35,16 @@
 #   --time T       the moment shown, in seconds since 1970 UTC (default: now)
 #   --spin S       seconds a turn: 86400 is real time (the default), 120 two minutes a turn (the
 #                  clock then runs 720 times as fast, the sun and the moon keeping up); 0 holds it
+#   --turn/--no-turn   whether the earth turns with the time under a still camera (on); off, it
+#                  holds still where it is, for the mouse alone to turn, and the sun, its light,
+#                  the moon and the stars go round it instead, as the time runs
+#   --clock        a clock: the earth held still with the camera over the time zone's meridian,
+#                  so the daylight on it tells the time there, the time shown now at real time
+#   --utc-offset H the clock's time zone, in hours from UTC (-6, 5.5, or -0600 as `date +%z`
+#                  gives it); bin/earth passes the host's, and the site's pages the browser's.
+#                  Without it, UTC. --zone NAME names it on the clock's face (CST, America/Chicago)
+#   --clock-face   the clock's face: a window with the time there, the date, the zone, UTC and
+#                  the sun's height over the point under the camera
 #   --clouds/--no-clouds, --glow/--no-glow, --moon/--no-moon
 #   --sea S        ocean (the water's surface, the default); glass (the sea floor at its depth, under
 #                  a see-through water surface, clearer over the shallows); or floor (the water taken
@@ -42,6 +52,7 @@
 #   --relief X     how many times the shading exaggerates the land's relief (18; the sea floor's a
 #                  third of it; 0 shades it flat). The ground's shape is true scale either way
 #   --grid/--no-grid   lines of latitude and longitude (off)
+#   --grid-labels  with the grid, the lines' degrees where they cross the middle of the view
 #   --weather S    seconds a day of the clouds' weather takes (60; 0 holds it)
 #   --live-clouds/--no-live-clouds   today's clouds from NASA GIBS, where the host's network
 #                  reaches https://gibs.earthdata.nasa.gov (on; without it, the packaged days)
@@ -86,7 +97,9 @@
 # surface over the water). The clouds are shells at about 2.5 km and, the cirrus, 10 km. The
 # moon is its real size where it is, and the sun's disc its real size. The sun stands still (the
 # scene's one light); each tick a program turns and tilts the earth under it for the moment
-# shown, and puts the moon where it is (node matrices: the DSL has no atan). The moon's shadow is
+# shown, and puts the moon where it is (node matrices: the DSL has no atan). Held still (--no-turn,
+# the clock), the earth keeps the frame it stopped in, and the sun, its light, the moon and the
+# stars go round it instead, each where it is from the earth. The moon's shadow is
 # a shell round the earth whose matrix points at the moon and whose opacity carries its distance,
 # the only inputs a shader can be given. Today's clouds are a shell whose texture is a raster
 # this document paints: a program fetches GIBS's maps of the last five days and paints each over
@@ -131,6 +144,11 @@ requires:
 args:
   time: {type: float, help: "the moment shown, seconds since 1970 UTC (default: now)"}
   spin: {type: float, default: 86400, help: "seconds a turn: 86400 real time, 120 two minutes, 0 still"}
+  turn: {type: bool, default: true, help: "the earth turns with the time under a still camera; off, it holds still and the sun, the moon and the stars go round it"}
+  clock: {type: bool, default: false, help: "a clock: the earth held still with the camera over the time zone's meridian, the time shown now at real time"}
+  utc-offset: {type: string, default: "", help: "the clock's time zone, hours from UTC: -6, 5.5, or -0600 as date +%z gives it (default: UTC)"}
+  zone: {type: string, default: "", help: "the time zone's name on the clock's face (CST, America/Chicago)"}
+  clock-face: {type: bool, default: false, help: "the clock's face: the time in the zone, the date, the zone and UTC"}
   clouds: {type: bool, default: true, help: the cloud layers}
   weather: {type: float, default: 60, help: "seconds a day of the clouds' weather takes (0 holds it)"}
   live-clouds: {type: bool, default: true, help: "today's clouds from NASA GIBS, where the host's network reaches it"}
@@ -140,6 +158,7 @@ args:
   sea: {type: string, default: "", help: "a shortcut for --transparency: ocean 0, glass 60 (the sea floor under see-through water), floor 100 (the water taken away)"}
   relief: {type: float, default: 18, help: "how many times the shading exaggerates the land's relief (0 flat)"}
   grid: {type: bool, default: false, help: lines of latitude and longitude}
+  grid-labels: {type: bool, default: false, help: "with the grid, the lines' degrees where they cross the middle of the view"}
   moon: {type: bool, default: true, help: the moon}
   moon-distance: {type: string, default: "true", help: "the moon's distance as drawn: true (where it is), or earth radii"}
   sun: {type: float, default: 30, help: "the sun, in degrees to the left of the view"}
@@ -175,6 +194,53 @@ state:
   fx.zoom_t: "0"                    # when the zoom last eased (seconds since 1970)
   fx.zoom_step: "-1"                # the camera's notch size as last written (camera.zoom_step)
   fx.drag: ""                       # the drag's degrees a pixel as last written
+  fx.hold: ""                       # while the earth is held still: the frame it keeps, as text
+                                    # (its tilt's columns and its turn's cosine and sine)
+  fx.sun_w: ""                      # ... and the sun's direction in the world then
+  fx.clock_was: "0"                 # the clock as the last tick had it (turning it on starts it)
+  fx.clock_placed: ""               # the zone and the pose the clock's camera was put over
+  fx.clock_s: ""                    # the second the clock's face shows
+  fx.grid_labels: "0"               # the grid's coordinates' group's visibility
+  fx.gl_sig: ""                     # ... and where they were last placed
+  # ... each label's visibility (fx.gl_a0 .. gl_a6, the parallels'; gl_o0 .. gl_o8, the
+  # meridians') and its text (fx.gl_a0_t ...)
+  fx.gl_a0: "0"
+  fx.gl_a0_t: ""
+  fx.gl_a1: "0"
+  fx.gl_a1_t: ""
+  fx.gl_a2: "0"
+  fx.gl_a2_t: ""
+  fx.gl_a3: "0"
+  fx.gl_a3_t: ""
+  fx.gl_a4: "0"
+  fx.gl_a4_t: ""
+  fx.gl_a5: "0"
+  fx.gl_a5_t: ""
+  fx.gl_a6: "0"
+  fx.gl_a6_t: ""
+  fx.gl_o0: "0"
+  fx.gl_o0_t: ""
+  fx.gl_o1: "0"
+  fx.gl_o1_t: ""
+  fx.gl_o2: "0"
+  fx.gl_o2_t: ""
+  fx.gl_o3: "0"
+  fx.gl_o3_t: ""
+  fx.gl_o4: "0"
+  fx.gl_o4_t: ""
+  fx.gl_o5: "0"
+  fx.gl_o5_t: ""
+  fx.gl_o6: "0"
+  fx.gl_o6_t: ""
+  fx.gl_o7: "0"
+  fx.gl_o7_t: ""
+  fx.gl_o8: "0"
+  fx.gl_o8_t: ""
+  earth.clock_time: ""              # the clock's face (the Clock window)
+  earth.clock_date: ""
+  earth.clock_zone: ""
+  earth.clock_utc: ""
+  earth.clock_below: ""
   term.frame: "0"                   # the terminal globe's frame
   # Today's clouds: MODIS cloud fraction (day) from NASA GIBS's WMS, a day's map for each TIME, in
   # GIBS's colours, as the nasa-earth-imagery recipe fetches its days. Aqua's: Terra's MODIS maps
@@ -333,6 +399,12 @@ functions: |
         (+ (* days 86400.0) (* hh 3600.0) (* mi 60.0) ss))))
   (defun pad2 (n) (if (< n 10) (string.join (list "0" (str n)) "") (str n)))
   (defun utc-text (secs)
+    (set c (civil secs))
+    (string.join (list (str (nth c 0)) "-" (pad2 (nth c 1)) "-" (pad2 (nth c 2)) " " (pad2 (nth c 3)) ":"
+                       (pad2 (nth c 4)) " UTC") ""))
+  ; Seconds since 1970 to the calendar: (year month day hour minute second weekday), the weekday
+  ; 0 for a Sunday (1970-01-01 was a Thursday).
+  (defun civil (secs)
     (set days (int (math.floor (/ secs 86400.0))))
     (set tod (int (- secs (* days 86400.0))))
     (set z (+ days 719468))
@@ -346,8 +418,47 @@ functions: |
     (set d (+ (- doy (int (math.floor (/ (+ (* 153 mp) 2) 5.0)))) 1))
     (set m (if (< mp 10) (+ mp 3) (- mp 9)))
     (set y (+ yoe (* era 400) (if (<= m 2) 1 0)))
-    (string.join (list (str y) "-" (pad2 m) "-" (pad2 d) " " (pad2 (int (/ tod 3600))) ":"
-                       (pad2 (int (/ (- tod (* 3600 (int (/ tod 3600)))) 60))) " UTC") ""))
+    (set hh (int (/ tod 3600)))
+    (set mi (int (/ (- tod (* 3600 hh)) 60)))
+    (list y m d hh mi (- tod (+ (* 3600 hh) (* 60 mi))) (- (+ days 4) (* 7 (int (math.floor (/ (+ days 4) 7.0)))))))
+  (defun weekdays () (list "Sunday" "Monday" "Tuesday" "Wednesday" "Thursday" "Friday" "Saturday"))
+  (defun months () (list "January" "February" "March" "April" "May" "June" "July" "August" "September"
+                         "October" "November" "December"))
+  ; The time zone (earth.zone): hours from UTC, from "-0600" or "+05:30" (date +%z, a browser's
+  ; offset), "UTC-6", "5.5" or "-6"; #f for anything else, or for a zone past -12 .. +14.
+  (defun zone-hours (text)
+    (set t0 (if (or (is-null text) (= text "")) "" (string.upper (string.trim text))))
+    (set t1 (if (or (string.starts-with t0 "UTC") (string.starts-with t0 "GMT"))
+                (string.trim (string.substring t0 3 (- (string.length t0) 3))) t0))
+    (if (= t1 "") (if (= t0 "") #f 0.0)
+      (try
+        (begin
+          (set neg (string.starts-with t1 "-"))
+          (set body (if (or neg (string.starts-with t1 "+")) (string.substring t1 1 (- (string.length t1) 1)) t1))
+          (set hm (string.split body ":"))
+          (set h (if (= (length hm) 2)
+                     (+ (float (nth hm 0)) (/ (float (nth hm 1)) 60.0))
+                     (if (and (= (string.length body) 4) (not (string.contains body ".")))
+                       (+ (float (string.substring body 0 2)) (/ (float (string.substring body 2 2)) 60.0))
+                       (float body))))
+          (set h (if neg (- 0.0 h) h))
+          (if (and (>= h -12.0) (<= h 14.0)) h #f))
+        (catch (Exception err) #f))))
+  ; ... as the Time zone list's values have it, to the quarter hour: -6, 0, 5.5, 5.75
+  (defun zone-value (h)
+    (set q (/ (math.round (* h 4.0)) 4.0))
+    (if (= q (float (math.floor q))) (str (int q)) (str q)))
+  ; ... as the clock's face shows it: UTC-06:00, UTC+05:30, UTC
+  (defun zone-text (h)
+    (set m (int (math.round (* (math.abs h) 60.0))))
+    (if (= m 0) "UTC"
+      (string.join (list "UTC" (if (< h 0.0) "-" "+") (pad2 (int (/ m 60))) ":" (pad2 (- m (* 60 (int (/ m 60)))))) "")))
+  ; A latitude or longitude as the grid's labels show it: 30°N, 0°, 180°, 35.5°W
+  (defun degrees-text (v pos neg)
+    (set a (/ (math.round (* (math.abs v) 10.0)) 10.0))
+    (string.join (list (if (= a (float (math.floor a))) (str (int a)) (str a)) "°"
+                       (if (or (= a 0.0) (= a 180.0)) "" (if (> v 0.0) pos neg))) ""))
+  (defun wrap180 (d) (- d (* 360.0 (math.floor (/ (+ d 180.0) 360.0)))))
   ; An eclipse from the controls' list: "FROM|TO|SUN|FRAMING", the span round its greatest, the
   ; sun's angle and the framing to see it in; the scrubber starts halfway, at the greatest.
   (defun earth-preset ()
@@ -504,12 +615,124 @@ functions: |
           (nth v 2)))
   ; The sun stands still, toward S (the light's azimuth -55, on the horizon).
   (defun sun-dir () (list -0.8191520 -0.5735764 0.0))
+  ; ... while the earth turns. Held still (Turn with the time off, or the clock), the earth keeps
+  ; the frame it had as it stopped, and the sun goes round it: its direction then, else sun-dir.
+  (defun sun-now ()
+    (set w (state-get "fx.sun_w"))
+    (if (or (= (state-get "fx.hold") "") (is-null w) (= w "")) (sun-dir)
+      (begin (set v (string.split w " ")) (list (float (nth v 0)) (float (nth v 1)) (float (nth v 2))))))
+  (defun held? () (or (= (state-get "earth.turn") "0") (= (state-get "earth.clock") "1")))
+  ; The earth's frame (earth-place's c0 c1 c2 ct st) as text, and back.
+  (defun frame-text (fr)
+    (string.join (list (str (nth (nth fr 0) 0)) (str (nth (nth fr 0) 1)) (str (nth (nth fr 0) 2))
+                       (str (nth (nth fr 1) 0)) (str (nth (nth fr 1) 1)) (str (nth (nth fr 1) 2))
+                       (str (nth (nth fr 2) 0)) (str (nth (nth fr 2) 1)) (str (nth (nth fr 2) 2))
+                       (str (nth fr 3)) (str (nth fr 4))) " "))
+  (defun frame-of (text)
+    (set v (string.split text " "))
+    (list (list (float (nth v 0)) (float (nth v 1)) (float (nth v 2)))
+          (list (float (nth v 3)) (float (nth v 4)) (float (nth v 5)))
+          (list (float (nth v 6)) (float (nth v 7)) (float (nth v 8)))
+          (float (nth v 9)) (float (nth v 10))))
+  ; V turned by ANGLE (radians) about the unit AXIS (Rodrigues' formula).
+  (defun rotate-about (v axis angle)
+    (set c (math.cos angle))
+    (add3 (add3 (mul3 v c) (mul3 (cross3 axis v) (math.sin angle))) (mul3 axis (* (dot3 axis v) (- 1.0 c)))))
+  ; A view's camera: its up (the world's z, or the earth's axis while it is held still), and the
+  ; basis its orbit's angles are counted in, as libcvc's camera makes it from the up
+  ; (CameraController's basisFromUp): (up north east), north the world axis most across the up,
+  ; flattened onto the plane across it, and east up x north. For the z up, north is x and east y.
+  (defun view-key (view k) (string.join (list "viewers." view ".camera." k) ""))
+  (defun view-up (view)
+    (list (num (view-key view "up.x") 0.0) (num (view-key view "up.y") 0.0) (num (view-key view "up.z") 1.0)))
+  (defun up-basis (u0)
+    (set u (unit3 u0))
+    (set ax (math.abs (nth u 0)))
+    (set ay (math.abs (nth u 1)))
+    (set az (math.abs (nth u 2)))
+    (set cand (if (and (<= ax ay) (<= ax az)) (list 1.0 0.0 0.0) (if (<= ay az) (list 0.0 1.0 0.0) (list 0.0 0.0 1.0))))
+    (set n (unit3 (add3 cand (mul3 u (- 0.0 (dot3 cand u))))))
+    (list u n (cross3 u n)))
+  ; the unit vector at azimuth AZ and elevation EL (degrees) in basis B, and a direction's angles
+  (defun basis-dir (b az el)
+    (set a (rad az))
+    (set e (rad el))
+    (add3 (add3 (mul3 (nth b 1) (* (math.cos e) (math.cos a))) (mul3 (nth b 2) (* (math.cos e) (math.sin a))))
+          (mul3 (nth b 0) (math.sin e))))
+  (defun basis-az (b d) (deg (atan2* (dot3 d (nth b 2)) (dot3 d (nth b 1)))))
+  (defun basis-el (b d)
+    (set n (dot3 d (nth b 1)))
+    (set e (dot3 d (nth b 2)))
+    (deg (atan2* (dot3 d (nth b 0)) (math.sqrt (+ (* n n) (* e e))))))
+  ; a view's orbit: the unit vector from its centre to the eye, and its centre
+  (defun view-out (view)
+    (basis-dir (up-basis (view-up view)) (num (view-key view "orbit.azimuth") 0.0) (num (view-key view "orbit.elevation") 0.0)))
+  (defun view-center (view)
+    (list (num (view-key view "orbit.center.x") 0.0) (num (view-key view "orbit.center.y") 0.0)
+          (num (view-key view "orbit.center.z") 0.0)))
+  (defun view-set-center (view c)
+    (state-set (view-key view "orbit.center.x") (str (nth c 0)))
+    (state-set (view-key view "orbit.center.y") (str (nth c 1)))
+    (state-set (view-key view "orbit.center.z") (str (nth c 2))))
+  ; ... the eye toward the unit D from the centre, as the view's angles
+  (defun view-aim (view d)
+    (set b (up-basis (view-up view)))
+    (state-set (view-key view "orbit.azimuth") (str (basis-az b d)))
+    (state-set (view-key view "orbit.elevation") (str (basis-el b d))))
+  ; ... and its up set to U, the eye where it was
+  (defun view-set-up (view u)
+    (set o (view-out view))
+    (state-set (view-key view "up.x") (str (nth u 0)))
+    (state-set (view-key view "up.y") (str (nth u 1)))
+    (state-set (view-key view "up.z") (str (nth u 2)))
+    (view-aim view o))
+  ; The earth held still, for earth-place: REAL its frame as the time has it; the frame it keeps
+  ; (the one it had as it stopped), or REAL while it turns. As it stops, the cameras take its axis
+  ; for their up, so north stays up and a drag across turns the view along the parallels; as it
+  ; turns again, each camera goes where it was over the ground, and the sun where it stands.
+  (defun earth-held (real)
+    (set was (state-get "fx.hold"))
+    (if (held?)
+      (if (= was "")
+        (begin
+          (state-set "fx.hold" (frame-text real))
+          (view-set-up "main" (nth real 2))
+          (view-set-up "terminal" (nth real 2))
+          real)
+        (frame-of was))
+      (begin
+        (if (= was "") #f (earth-unhold real (frame-of was)))
+        real)))
+  (defun earth-unhold (real held)
+    (state-set "fx.hold" "")
+    (for view (list "main" "terminal")
+      (set o (earth-to-world real (world-to-earth held (view-out view))))
+      (view-set-center view (earth-to-world real (world-to-earth held (view-center view))))
+      (state-set (view-key view "up.x") "0")
+      (state-set (view-key view "up.y") "0")
+      (state-set (view-key view "up.z") "1")
+      (view-aim view o))
+    (earth-sun-at (sun-dir))
+    (state-set "graphics.root.children.sky.matrix" (mat-key (list 1.0 0.0 0.0) (list 0.0 1.0 0.0) (list 0.0 0.0 1.0) 400.0 (list 0.0 0.0 0.0))))
+  ; The sun's light, its disc and its glare toward SW, the sun's direction in the world (a light
+  ; at azimuth a sits toward (sin a, -cos a) and its elevation over the xy plane: libcvc's
+  ; SceneGraph), 350 units off as the scene has them.
+  (defun earth-sun-at (sw)
+    (set x (nth sw 0))
+    (set y (nth sw 1))
+    (set z (nth sw 2))
+    (state-set "fx.sun_w" (string.join (list (str x) (str y) (str z)) " "))
+    (state-set "graphics.root.children.sunlight.azimuth" (str (deg (atan2* x (- 0.0 y)))))
+    (state-set "graphics.root.children.sunlight.elevation" (str (deg (atan2* z (math.sqrt (+ (* x x) (* y y)))))))
+    (set i3 (list (list 1.0 0.0 0.0) (list 0.0 1.0 0.0) (list 0.0 0.0 1.0)))
+    (state-set "graphics.root.children.sun.matrix" (mat-key (nth i3 0) (nth i3 1) (nth i3 2) 1.6286 (mul3 sw 350.0)))
+    (state-set "graphics.root.children.sun_halo.matrix" (mat-key (nth i3 0) (nth i3 1) (nth i3 2) 46.67 (mul3 sw 350.0))))
   ; The settings as one string: on_tick applies them again only when it changes.
   (defun earth-signature ()
     (string.join (list (state-get "earth.spin") (state-get "earth.clouds") (state-get "earth.glow")
                        (state-get "earth.moon") (state-get "earth.paused") (state-get "earth.weather")
                        (state-get "earth.live_clouds") (state-get "live.state") (state-get "earth.tiers") (state-get "earth.transparency")
-                       (state-get "earth.relief") (state-get "earth.grid"))
+                       (state-get "earth.relief") (state-get "earth.grid") (state-get "earth.grid_labels"))
                  " "))
   (defun earth-camera-signature ()
     (string.join (list (state-get "earth.sun") (state-get "earth.framing") (state-get "earth.place")
@@ -543,6 +766,9 @@ functions: |
                                 (if (> (float (state-get "fx.clouds_on")) 0.0) "the packaged days" "none")))
     (state-set "fx.glow" (if (and shaders (= (state-get "earth.glow") "1")) "0.99" "0"))
     (state-set "fx.moon" (if (= (state-get "earth.moon") "1") "1" "0"))
+    ; the grid's coordinates, with the grid (which the shaders draw); placed again as they show
+    (state-set "fx.grid_labels" (if (and shaders (= (state-get "earth.grid") "1") (= (state-get "earth.grid_labels") "1")) "1" "0"))
+    (state-set "fx.gl_sig" "")
     ; the sea, by the water's transparency: opaque, as sea water is, its surface (globe); the
     ; floor at its depth under water that much see-through (globe_glass); or at 100 the water
     ; taken away (globe_floor)
@@ -654,6 +880,23 @@ functions: |
     (set hn (math.sqrt (+ (* hx hx) (* hy hy))))
     (set ct (/ (+ (* hx sx) (* hy sy)) hn))
     (set st (/ (- (* hx sy) (* hy sx)) hn))
+    ; Held still, the frame it had as it stopped: the moon and the shadow go where they are from
+    ; it, and the sun, its light and the stars round it (the stars turned as the sun is, the real
+    ; frame to the held one).
+    (set real (list c0 c1 c2 ct st))
+    (set fr (earth-held real))
+    (if (= (state-get "fx.hold") "") #f
+      (begin
+        (set c0 (nth fr 0))
+        (set c1 (nth fr 1))
+        (set c2 (nth fr 2))
+        (set ct (nth fr 3))
+        (set st (nth fr 4))
+        (earth-sun-at (earth-to-world fr se))
+        (state-set "graphics.root.children.sky.matrix"
+                   (mat-key (earth-to-world fr (world-to-earth real (list 1.0 0.0 0.0)))
+                            (earth-to-world fr (world-to-earth real (list 0.0 1.0 0.0)))
+                            (earth-to-world fr (world-to-earth real (list 0.0 0.0 1.0))) 400.0 (list 0.0 0.0 0.0)))))
     (set size (float (state-get "earth.size")))
     (state-set "graphics.root.children.earth.matrix" (mat-key c0 c1 c2 size (list 0.0 0.0 0.0)))
     (state-set "graphics.root.children.earth.children.globe.matrix" (turn-key ct st 1.0))
@@ -663,6 +906,9 @@ functions: |
     (state-set "graphics.root.children.earth.children.tiers_0.matrix" (turn-key ct st 1.0))
     (state-set "graphics.root.children.earth.children.tiers_floor_0.matrix" (turn-key ct st 1.0))
     (state-set "graphics.root.children.earth.children.tiers_glass_0.matrix" (turn-key ct st 1.0))
+    ; ... and the grid's coordinates
+    (if (= (state-get "fx.grid_labels") "1")
+      (state-set "graphics.root.children.earth.children.grid_labels.matrix" (turn-key ct st 1.0)) #f)
     ; the packaged clouds drift east over the ground, the low ones (about 2.5 km up) 15% of its
     ; turn, the cirrus (10 km) 30%
     (set days (/ (- when (float (state-get "earth.t_start"))) 86400.0))
@@ -717,13 +963,15 @@ functions: |
     (state-set (string.join (list cam "center.y") "") (str (nth m 1)))
     (state-set (string.join (list cam "center.z") "") (str (nth m 2)))
     (state-set (string.join (list cam "distance") "") (str (* far 9.0 r)))
-    (state-set (string.join (list cam "azimuth") "") (str (deg (atan2* (nth d 1) (nth d 0)))))
-    (state-set (string.join (list cam "elevation") "")
-               (str (deg (atan2* (nth d 2) (math.sqrt (+ (* (nth d 0) (nth d 0)) (* (nth d 1) (nth d 1)))))))))
+    (view-aim view d))
+  ; The framings' angles are counted in the view's basis (view-up): about the world's z, the sun's
+  ; azimuth -145; about the held earth's axis, wherever the sun has gone round to.
   (defun earth-camera-pose (view far sun framing)
     (set close (= framing "close"))
+    (set b (up-basis (view-up view)))
+    (set sw (sun-now))
     ; sunrise: from the night side, the sun just behind the limb, low and to the left
-    (set az (+ -145.0 (if (= framing "sunrise") 154.0 sun)))
+    (set az (+ (if (= (state-get "fx.hold") "") -145.0 (basis-az b sw)) (if (= framing "sunrise") 154.0 sun)))
     (set a (rad az))
     (set side (if (= framing "right") -1.25 (if (= framing "left") 1.25 0.0)))
     ; sunrise looks past the limb toward the sun: its target moves that way
@@ -736,12 +984,11 @@ functions: |
     (state-set (string.join (list cam "orbit.azimuth") "") (str az))
     (state-set (string.join (list cam "orbit.elevation") "") (if close "4" (if (= framing "system") "25" (if (= framing "sunrise") "7" "8"))))
     (state-set (string.join (list cam "orbit.distance") "") (str (* far dist (float (state-get "earth.size")))))
-    ; the target moves sideways in the view, along the camera's right: (-sin a, cos a)
-    (state-set (string.join (list cam "orbit.center.x") "")
-               (str (+ (* side (- 0.0 (math.sin a))) (* toward (nth (sun-dir) 0)))))
-    (state-set (string.join (list cam "orbit.center.y") "")
-               (str (+ (* side (math.cos a)) (* toward (nth (sun-dir) 1)))))
-    (state-set (string.join (list cam "orbit.center.z") "") (if close "0.55" "0")))
+    ; the target moves sideways in the view, along the camera's right (-sin a north + cos a east),
+    ; toward the sun, and up
+    (view-set-center view (add3 (add3 (mul3 (add3 (mul3 (nth b 1) (- 0.0 (math.sin a))) (mul3 (nth b 2) (math.cos a))) side)
+                                      (mul3 sw toward))
+                                (mul3 (nth b 0) (if close 0.55 0.0)))))
   ; The zoom framing: the camera low over the place, on its south side and leaned 38 degrees from
   ; straight down, looking north across it (the view's up is the world's, near enough north). Its
   ; height is the orbit's distance, set as the framing starts (the wheel changes it after);
@@ -772,16 +1019,12 @@ functions: |
     ; (at a pole the north is any way along the ground)
     (set n (unit3 (if (< (dot3 n0 n0) 1e-8) (add3 (list 1.0 0.0 0.0) (mul3 p (- 0.0 (nth p 0)))) n0)))
     (set d (unit3 (add3 (mul3 p 0.7880108) (mul3 n -0.6156615))))
-    (set cam (string.join (list "viewers." view ".camera.orbit.") ""))
-    (state-set (string.join (list cam "center.x") "") (str (* size (nth c 0))))
-    (state-set (string.join (list cam "center.y") "") (str (* size (nth c 1))))
-    (state-set (string.join (list cam "center.z") "") (str (* size (nth c 2))))
-    (state-set (string.join (list cam "azimuth") "") (str (deg (atan2* (nth d 1) (nth d 0)))))
-    (state-set (string.join (list cam "elevation") "")
-               (str (deg (atan2* (nth d 2) (math.sqrt (+ (* (nth d 0) (nth d 0)) (* (nth d 1) (nth d 1)))))))))
+    (view-set-center view (mul3 c size))
+    (view-aim view d))
   ; The place in the world: --place's, turning with the ground, or else the point facing the
-  ; camera at the sun's angle (as the other framings put it), the ground turning under it. Its
-  ; point on the ellipsoid (C) and its normal (P), the way up there.
+  ; camera at the sun's angle (as the other framings put it), the ground turning under it (held
+  ; still, a point of the ground too: the world's and the ground's hold together). Its point on
+  ; the ellipsoid (C) and its normal (P), the way up there.
   (defun earth-zoom (fr)
     (set pl (string.split (state-get "earth.place") ","))
     (set given (= (length pl) 2))
@@ -796,10 +1039,7 @@ functions: |
   (defun orbit-center ()
     (list (num "viewers.main.camera.orbit.center.x" 0.0) (num "viewers.main.camera.orbit.center.y" 0.0)
           (num "viewers.main.camera.orbit.center.z" 0.0)))
-  (defun orbit-out ()
-    (set el (rad (num "viewers.main.camera.orbit.elevation" 0.0)))
-    (set az (rad (num "viewers.main.camera.orbit.azimuth" 0.0)))
-    (list (* (math.cos el) (math.cos az)) (* (math.cos el) (math.sin az)) (math.sin el)))
+  (defun orbit-out () (view-out "main"))
   (defun orbit-height (fr d)
     (set size (float (state-get "earth.size")))
     (set pos (mul3 (add3 (orbit-center) (mul3 (orbit-out) d)) (/ 1.0 size)))
@@ -976,10 +1216,126 @@ functions: |
     (state-set "fx.zoom_step" "-1")
     (state-set "fx.drag" "")
     (state-set "viewers.main.camera.settings.mouse_sensitivity" "0.25")
+    ; held still, the cameras' up is the earth's axis (earth-held), so the framing's angles are
+    ; counted about it (again here, should a view have taken its own since)
+    (if (= (state-get "fx.hold") "") #f
+      (begin
+        (set axis (nth (frame-of (state-get "fx.hold")) 2))
+        (view-set-up "main" axis)
+        (view-set-up "terminal" axis)))
     (earth-camera-at "main" 1.0 sun framing)
     ; the terminal's camera has a 30 degree field of view, not the main camera's 45
     (earth-camera-at "terminal" 1.55 sun framing)
     (state-set "fx.camera" (earth-camera-signature)))
+  ; The clock, as it is turned on: the time shown now, at real time, not paused or between two
+  ; times. (The earth is held still while it is on: held?)
+  (defun earth-clock-start ()
+    (state-set "earth.t_sim" (str (time-now)))
+    (state-set "earth.t_wall" (str (time-now)))
+    (state-set "earth.spin" "86400")
+    (state-set "earth.paused" "0")
+    (state-set "earth.scrub_on" "0")
+    (state-set "fx.clock_s" ""))
+  ; The clock's camera, over the time zone's meridian (15 degrees an hour east of Greenwich): from
+  ; wherever the framing put it, turned there about the earth's axis (the camera's up while the
+  ; earth is held, so a turn of its azimuth), its centre with it; again as the zone or the framing
+  ; changes. The earth held still, it stays there, the daylight going round.
+  (defun earth-clock-camera (fr)
+    (set sig (string.join (list (state-get "earth.zone") (state-get "fx.camera") (state-get "fx.hold")) "|"))
+    (if (= sig (state-get "fx.clock_placed")) #f
+      (begin
+        (state-set "fx.clock_placed" sig)
+        (set lz (* 15.0 (num "earth.zone" 0.0)))
+        (for view (list "main" "terminal")
+          (set e (world-to-earth fr (view-out view)))
+          (set dl (wrap180 (- lz (deg (atan2* (nth e 1) (nth e 0))))))
+          (state-set (view-key view "orbit.azimuth") (str (+ (num (view-key view "orbit.azimuth") 0.0) dl)))
+          (view-set-center view (rotate-about (view-center view) (nth fr 2) (rad dl)))))))
+  ; The clock's face (the Clock window): the moment shown in the zone's time, the date there, the
+  ; zone (by its name where it is the one the launcher gave), UTC, and the sun's height over the
+  ; point under the camera; written as the second changes.
+  (defun earth-clock-face (shown fr)
+    (set h (num "earth.zone" 0.0))
+    (set local (+ shown (* h 3600.0)))
+    (set s (str (int (math.floor local))))
+    (if (= s (state-get "fx.clock_s")) #f
+      (begin
+        (state-set "fx.clock_s" s)
+        (set c (civil local))
+        (state-set "earth.clock_time" (string.join (list (pad2 (nth c 3)) ":" (pad2 (nth c 4)) ":" (pad2 (nth c 5))) ""))
+        (state-set "earth.clock_date" (string.join (list (nth (weekdays) (nth c 6)) " " (str (nth c 2)) " "
+                                                         (nth (months) (- (nth c 1) 1)) " " (str (nth c 0))) ""))
+        (set zt (zone-text h))
+        (state-set "earth.clock_zone"
+                   (if (and (= (state-get "earth.zone") (state-get "earth.zone_given")) (not (= (state-get "earth.zone_name") "")))
+                     (string.join (list zt " (" (state-get "earth.zone_name") ")") "") zt))
+        (set u (civil shown))
+        (state-set "earth.clock_utc" (string.join (list (pad2 (nth u 3)) ":" (pad2 (nth u 4)) ":" (pad2 (nth u 5)) " UTC") ""))
+        (if fr (state-set "earth.clock_below" (earth-below-text fr)) #f))))
+  ; The point under the main camera (its eye's, toward the earth's middle) and the sun's height
+  ; there: 20°N 90°W, the sun 38° up.
+  (defun earth-below-text (fr)
+    (set e (world-to-earth fr (unit3 (add3 (orbit-center) (mul3 (orbit-out) (num "viewers.main.camera.orbit.distance" 3.45))))))
+    (set lat (deg (atan2* (nth e 2) (math.sqrt (+ (* (nth e 0) (nth e 0)) (* (nth e 1) (nth e 1)))))))
+    (set lon (deg (atan2* (nth e 1) (nth e 0))))
+    (set z (dot3 (world-to-earth fr (sun-now)) (latlon lat lon)))
+    (set el (deg (atan2* z (math.sqrt (math.max 0.0 (- 1.0 (* z z)))))))
+    (string.join (list (degrees-text lat "N" "S") " " (degrees-text lon "E" "W") ", the sun "
+                       (str (int (math.round (math.abs el)))) (if (>= el 0.0) "° up" "° down")) ""))
+  ; The grid's coordinates (earth.grid_labels, with the grid): the degrees of the lines that cross
+  ; the middle of the view (where the line of sight meets the globe, else the point under the eye),
+  ; at a spacing of the grid's (30, 10, 5, 1 or half a degree) that puts about six lines across
+  ; the ground in view: the parallels' along the meridian through the middle (gl_a0 .. gl_a6, the
+  ; scene's pool), the meridians' along the parallel through it (gl_o0 .. gl_o8). The pool's group
+  ; turns with the ground (earth-place); they are placed again as the middle moves a three
+  ; hundredth of the spacing, or the height a tenth. A label is drawn over everything, the globe
+  ; too, so one whose point is behind the limb, or near it, is hidden.
+  (defun earth-grid-labels (fr)
+    (set size (float (state-get "earth.size")))
+    (set o (orbit-out))
+    (set eye (mul3 (add3 (orbit-center) (mul3 o (num "viewers.main.camera.orbit.distance" 3.45))) (/ 1.0 size)))
+    (set b (dot3 eye o))
+    (set disc (- (* b b) (- (dot3 eye eye) 1.0)))
+    (set mid (if (and (> disc 0.0) (> b 0.0)) (add3 eye (mul3 o (- (math.sqrt disc) b))) eye))
+    (set m (world-to-earth fr (unit3 mid)))
+    (set lat (deg (atan2* (nth m 2) (math.sqrt (+ (* (nth m 0) (nth m 0)) (* (nth m 1) (nth m 1)))))))
+    (set lon (deg (atan2* (nth m 1) (nth m 0))))
+    (set r (math.sqrt (dot3 eye eye)))
+    (set h (math.max 1e-6 (- r 1.0)))
+    ; the ground in view across the 45 degree field, in degrees (the whole disc from far out)
+    (set want (/ (math.min 180.0 (deg (* 0.83 h))) 6.0))
+    (set sp (if (> want 10.0) 30.0 (if (> want 5.0) 10.0 (if (> want 1.0) 5.0 (if (> want 0.5) 1.0 0.5)))))
+    (set sig (string.join (list (str sp) (str (int (math.round (/ (* 300.0 lat) sp)))) (str (int (math.round (/ (* 300.0 lon) sp))))
+                                (str (int (math.round (* 10.0 (math.log h)))))) " "))
+    (if (= sig (state-get "fx.gl_sig")) #f
+      (begin
+        (state-set "fx.gl_sig" sig)
+        ; facing the eye, and clear of the limb: p . eye > 1 is over the horizon
+        (set over (+ 1.0 (* 0.15 h)))
+        (set ka (int (math.round (/ lat sp))))
+        (for j (range 0 7)
+          (set la (* sp (+ ka (- j 3))))
+          (earth-grid-label fr (string.join (list "gl_a" (str j)) "") la lon
+                            (and (< (math.abs la) 89.0) (> (dot3 (earth-to-world fr (latlon la lon)) eye) over))
+                            (degrees-text la "N" "S")))
+        (set ko (int (math.round (/ lon sp))))
+        (for j (range 0 9)
+          (set lo (wrap180 (* sp (+ ko (- j 4)))))
+          (set lo (if (= lo -180.0) 180.0 lo))
+          (earth-grid-label fr (string.join (list "gl_o" (str j)) "") lat lo
+                            (> (dot3 (earth-to-world fr (latlon lat lo)) eye) over)
+                            (degrees-text lo "E" "W"))))))
+  ; one of them: at LAT, LON on the ellipsoid, in the ground's frame, shown or not, its text
+  (defun earth-grid-label (fr id lat lon shown text)
+    (set k (string.join (list "fx." id) ""))
+    (if shown
+      (begin
+        (set p (ellipsoid-point lat lon))
+        (state-set (string.join (list "graphics.root.children.earth.children.grid_labels.children." id ".matrix") "")
+                   (string.join (list "1,0,0," (str (nth p 0)) ",0,1,0," (str (nth p 1)) ",0,0,1," (str (nth p 2)) ",0,0,0,1") ""))
+        (if (= (state-get (string.join (list k "_t") "")) text) #f (state-set (string.join (list k "_t") "") text))
+        (if (= (state-get k) "1") #f (state-set k "1")))
+      (if (= (state-get k) "0") #f (state-set k "0"))))
 
 init: |
   (begin
@@ -998,6 +1354,17 @@ init: |
     (state-set "earth.tiers" (if (= (state-get "args.tiers") "true") "1" "0"))
     (state-set "earth.relief" (state-get "args.relief"))
     (state-set "earth.grid" (if (= (state-get "args.grid") "true") "1" "0"))
+    (state-set "earth.grid_labels" (if (= (state-get "args.grid-labels") "true") "1" "0"))
+    (state-set "earth.turn" (if (= (state-get "args.turn") "true") "1" "0"))
+    (state-set "earth.clock" (if (= (state-get "args.clock") "true") "1" "0"))
+    (state-set "fx.clock_was" (state-get "earth.clock"))
+    ; the clock's zone: --utc-offset's (bin/earth passes the host's), else UTC; its name, the
+    ; launcher's too, goes with that zone only
+    (set zh (zone-hours (state-get "args.utc-offset")))
+    (state-set "earth.zone" (zone-value (if zh zh 0.0)))
+    (state-set "earth.zone_given" (if zh (state-get "earth.zone") ""))
+    (state-set "earth.zone_name" (string.trim (state-get "args.zone")))
+    (state-set "tree.earth_clock.open" (if (= (state-get "args.clock-face") "true") "1" "0"))
     (state-set "earth.moon" (if (= (state-get "args.moon") "true") "1" "0"))
     (state-set "earth.moon_distance" (state-get "args.moon-distance"))
     (state-set "earth.weather" (state-get "args.weather"))
@@ -1029,6 +1396,10 @@ on_tick: |
   (begin
     (state-set "earth.ticks" (str (+ (int (state-get "earth.ticks")) 1)))
     (if (not (= (state-get "fx.applied") (earth-signature))) (earth-apply) #f)
+    ; the clock, as it is turned on, starts at now
+    (set clock (= (state-get "earth.clock") "1"))
+    (if (= (state-get "fx.clock_was") (if clock "1" "0")) #f
+      (begin (if clock (earth-clock-start) #f) (state-set "fx.clock_was" (if clock "1" "0"))))
     (set shown (earth-clock))
     (set ticks (int (state-get "earth.ticks")))
     (set scene (= (state-get "earth.has_scene") "1"))
@@ -1042,6 +1413,14 @@ on_tick: |
     (if (and scene (>= ticks 3) (= (state-get "earth.framing") "zoom")) (earth-zoom fr) #f)
     (if (and scene (>= ticks 3) (= (state-get "earth.framing") "moon"))
       (begin (earth-moon-view "main" 1.0 fr) (earth-moon-view "terminal" 1.55 fr)) #f)
+    ; the clock's camera over its zone, in the orbit framings (the zoom's keeps to its place)
+    (if (and scene clock (>= ticks 3) (not (= (state-get "earth.framing") "zoom"))
+             (not (= (state-get "earth.framing") "moon")))
+      (earth-clock-camera fr) #f)
+    ; the clock's face, while it is open
+    (if (and clock (= (state-get "tree.earth_clock.open") "1")) (earth-clock-face shown fr) #f)
+    ; the grid's coordinates, as the view moves
+    (if (and scene (>= ticks 4) (= (state-get "fx.grid_labels") "1")) (earth-grid-labels fr) #f)
     ; the wheel's zoom, logarithmic over the ground and slower toward the clouds, in the orbit
     ; framings (the zoom framing's is the orbit camera's own, gliding: its distance is the height
     ; near enough, so its notches are already logarithmic over the ground), and in the zoom framing
@@ -1090,6 +1469,13 @@ tests:
     (is "earth.transparency" "0")
     (is "earth.relief" "18")
     (is "earth.grid" "0")
+    (is "earth.grid_labels" "0")
+    (is "earth.turn" "1")
+    (is "earth.clock" "0")
+    (is "earth.zone" "0")
+    (is "earth.zone_given" "")
+    (is "tree.earth_clock.open" "0")
+    (is "fx.hold" "")
     (is "earth.moon_distance" "true")
     (is "earth.weather" "60")
     (is "earth.live_clouds" "1")
@@ -1303,6 +1689,128 @@ tests:
     (assert (= (state-get "earth.t_sim") t0) "a spin of 0 holds it")
     (state-set "earth.spin" "86400")
     (ticks 2)
+
+  the_time_zone_and_the_calendar: |
+    (defun yes (text want)
+      (set got (zone-hours text))
+      (assert (and got (< (math.abs (- got want)) 1e-9)) (string.join (list "zone-hours" text "is" (str got) "not" (str want)) " ")))
+    (defun no (text) (assert (not (zone-hours text)) (string.join (list "zone-hours takes" text) " ")))
+    (yes "-0600" -6.0)
+    (yes "+05:30" 5.5)
+    (yes "UTC+5:45" 5.75)
+    (yes "utc" 0.0)
+    (yes "+0000" 0.0)
+    (yes "5.5" 5.5)
+    (yes "-9.5" -9.5)
+    (no "")
+    (no "noon")
+    (no "+1500")
+    (defun is (got want) (assert (= got want) (string.join (list (str got) "not" want) " ")))
+    (is (zone-value -6.0) "-6")
+    (is (zone-value 5.75) "5.75")
+    (is (zone-value 0.0) "0")
+    (is (zone-text -6.0) "UTC-06:00")
+    (is (zone-text 5.5) "UTC+05:30")
+    (is (zone-text 0.0) "UTC")
+    (is (degrees-text 30.0 "N" "S") "30°N")
+    (is (degrees-text -35.5 "N" "S") "35.5°S")
+    (is (degrees-text 180.0 "E" "W") "180°")
+    (is (degrees-text 0.0 "E" "W") "0°")
+    (set c (civil (utc-parse "2027-01-01 18:30:15")))
+    (is (string.join (list (str (nth c 0)) (str (nth c 1)) (str (nth c 2)) (str (nth c 3)) (str (nth c 4)) (str (nth c 5))
+                           (nth (weekdays) (nth c 6))) " ")
+        "2027 1 1 18 30 15 Friday")
+    (is (nth (weekdays) (nth (civil 0.0) 6)) "Thursday")
+
+  # Turn with the time off: the globe holds still, the sun goes round it, and the cameras take its
+  # axis for their up; on again, the earth turns and the sun stands where it did.
+  the_earth_held_still: |
+    (defun ticks (n) (set g (+ (int (state-get "earth.ticks")) n)) (while (< (int (state-get "earth.ticks")) g) (sleep 0.05)))
+    (state-set "earth.spin" "120")
+    (state-set "earth.turn" "0")
+    (ticks 3)
+    (assert (not (= (state-get "fx.hold") "")) "held")
+    (set fr (frame-of (state-get "fx.hold")))
+    (assert (> (dot3 (unit3 (view-up "main")) (nth fr 2)) 0.999999) "the camera's up the earth's axis")
+    (set g1 (state-get "graphics.root.children.earth.children.globe.matrix"))
+    (set a1 (float (state-get "graphics.root.children.sunlight.azimuth")))
+    (sleep 1.0)
+    (ticks 2)
+    (assert (= (state-get "graphics.root.children.earth.children.globe.matrix") g1) "the globe holds still")
+    ; two minutes a turn: three degrees a second
+    (set da (math.abs (wrap180 (- (float (state-get "graphics.root.children.sunlight.azimuth")) a1))))
+    (assert (> da 1.0) (string.join (list "the sun went" (str da) "degrees round") " "))
+    (state-set "earth.turn" "1")
+    (ticks 3)
+    (assert (= (state-get "fx.hold") "") "turning again")
+    (assert (= (state-get "viewers.main.camera.up.z") "1") "the camera's up the world's z again")
+    (assert (< (math.abs (+ (float (state-get "graphics.root.children.sunlight.azimuth")) 55.0)) 1e-3) "the sun where it stands")
+    (state-set "earth.spin" "86400")
+    (state-set "fx.camera" "")
+    (ticks 3)
+
+  # The clock: now at real time, the earth held still, the camera over the zone's meridian, and
+  # its face.
+  the_clock: |
+    (defun ticks (n) (set g (+ (int (state-get "earth.ticks")) n)) (while (< (int (state-get "earth.ticks")) g) (sleep 0.05)))
+    (state-set "earth.zone" "-6")
+    (state-set "earth.spin" "600")
+    (state-set "earth.clock" "1")
+    (ticks 4)
+    (assert (= (state-get "earth.spin") "86400") "real time")
+    (assert (< (math.abs (- (float (state-get "earth.t_sim")) (time-now))) 60.0) "now")
+    (assert (not (= (state-get "fx.hold") "")) "the earth held still")
+    (set fr (frame-of (state-get "fx.hold")))
+    (set e (world-to-earth fr (view-out "main")))
+    (set lon (deg (atan2* (nth e 1) (nth e 0))))
+    (assert (< (math.abs (+ lon 90.0)) 0.01) (string.join (list "the camera over" (str lon) "not 90 W") " "))
+    (state-set "earth.paused" "1")
+    (state-set "earth.t_sim" (str (utc-parse "2027-01-01 18:30:15")))
+    (state-set "tree.earth_clock.open" "1")
+    (ticks 3)
+    (assert (= (state-get "earth.clock_time") "12:30:15") (state-get "earth.clock_time"))
+    (assert (= (state-get "earth.clock_date") "Friday 1 January 2027") (state-get "earth.clock_date"))
+    (assert (= (state-get "earth.clock_zone") "UTC-06:00") (state-get "earth.clock_zone"))
+    (assert (= (state-get "earth.clock_utc") "18:30:15 UTC") (state-get "earth.clock_utc"))
+    (if (= (state-get "earth.has_scene") "1")
+      (assert (string.contains (state-get "earth.clock_below") "90°W") (state-get "earth.clock_below")) #f)
+    (state-set "tree.earth_clock.open" "0")
+    (state-set "earth.paused" "0")
+    (state-set "earth.clock" "0")
+    (state-set "earth.zone" "0")
+    (state-set "earth.t_sim" (str (time-now)))
+    (ticks 3)
+    (assert (= (state-get "fx.hold") "") "the earth turns again")
+    (state-set "fx.camera" "")
+    (ticks 3)
+
+  # The grid's coordinates, from the center framing (2.45 radii up): the 30 degree lines', the
+  # near side's shown.
+  the_grid_coordinates: |
+    (defun ticks (n) (set g (+ (int (state-get "earth.ticks")) n)) (while (< (int (state-get "earth.ticks")) g) (sleep 0.05)))
+    (state-set "earth.grid" "1")
+    (state-set "earth.grid_labels" "1")
+    (ticks 4)
+    (assert (= (state-get "fx.grid_labels") (if (has? "gl.scene.shaders") "1" "0")) "with the grid, where the shaders draw it")
+    (if (= (state-get "fx.grid_labels") "1")
+      (begin
+        (set n 0)
+        (set texts "")
+        (for j (range 0 7)
+          (if (= (state-get (string.join (list "fx.gl_a" (str j)) "")) "1")
+            (begin (set n (+ n 1)) (set texts (string.join (list texts (state-get (string.join (list "fx.gl_a" (str j) "_t") ""))) " ")))
+            #f))
+        (assert (>= n 3) (string.join (list "the parallels labelled:" texts) " "))
+        (assert (string.contains texts " 0°") texts)
+        (assert (string.contains texts "30°") texts)
+        (set m 0)
+        (for j (range 0 9) (if (= (state-get (string.join (list "fx.gl_o" (str j)) "")) "1") (set m (+ m 1)) #f))
+        (assert (and (>= m 3) (<= m 6)) (string.join (list (str m) "meridians labelled") " ")))
+      #f)
+    (state-set "earth.grid_labels" "0")
+    (state-set "earth.grid" "0")
+    (ticks 2)
+    (assert (= (state-get "fx.grid_labels") "0") "gone with the grid")
 
   the_clock_runs_at_its_speed: |
     (defun ticks (n) (set g (+ (int (state-get "earth.ticks")) n)) (while (< (int (state-get "earth.ticks")) g) (sleep 0.05)))
@@ -1897,17 +2405,37 @@ units:
         bind: earth.spin
         options: [Real time, An hour a turn, Ten minutes a turn, Two minutes a turn, Thirty seconds a turn]
         values: ["86400", "3600", "600", "120", "30"]
+        tooltip: "how fast the time shown runs: real time, or a day of it in an hour, ten minutes, two minutes or thirty seconds; the sun, the moon and the seasons keep pace"
       - checkbox: Paused
         bind: earth.paused
+        tooltip: "stop the clock: the moment shown holds, and the earth, the sun's light and the moon with it"
+      - checkbox: Turn with the time
+        bind: earth.turn
+        tooltip: "on, the earth turns under a still camera as the time runs, at the speed above; off, it holds still where it is, for the mouse alone to turn, and the sun, its light, the moon and the stars go round it instead"
+      - checkbox: Clock
+        bind: earth.clock
+        tooltip: "a clock: the earth held still with the camera over the time zone's meridian, so the daylight on it tells the time there, and the time shown set to now, at real time"
+      - combo: Time zone
+        bind: earth.zone
+        options: ["UTC-12:00: Baker Island", "UTC-11:00: American Samoa, Niue", "UTC-10:00: Hawaii", "UTC-09:30: the Marquesas", "UTC-09:00: Alaska (standard time)", "UTC-08:00: Los Angeles, Vancouver (standard time)", "UTC-07:00: Denver (standard time), Phoenix", "UTC-06:00: Chicago (standard time), Mexico City", "UTC-05:00: New York (standard time), Bogota, Lima", "UTC-04:00: Halifax (standard time), Caracas, La Paz", "UTC-03:30: Newfoundland (standard time)", "UTC-03:00: Buenos Aires, Sao Paulo", "UTC-02:00: South Georgia", "UTC-01:00: the Azores (standard time), Cape Verde", "UTC: London (standard time), Reykjavik, Accra", "UTC+01:00: Paris, Berlin (standard time), Lagos", "UTC+02:00: Athens (standard time), Cairo, Johannesburg", "UTC+03:00: Moscow, Istanbul, Nairobi", "UTC+03:30: Tehran", "UTC+04:00: Dubai, Baku", "UTC+04:30: Kabul", "UTC+05:00: Karachi, Tashkent", "UTC+05:30: India, Sri Lanka", "UTC+05:45: Nepal", "UTC+06:00: Dhaka, Almaty", "UTC+06:30: Myanmar", "UTC+07:00: Bangkok, Jakarta, Hanoi", "UTC+08:00: Beijing, Singapore, Perth", "UTC+08:45: Eucla", "UTC+09:00: Tokyo, Seoul", "UTC+09:30: Adelaide (standard time), Darwin", "UTC+10:00: Sydney (standard time), Brisbane, Guam", "UTC+10:30: Lord Howe Island (standard time)", "UTC+11:00: the Solomon Islands, New Caledonia", "UTC+12:00: Auckland (standard time), Fiji", "UTC+12:45: the Chatham Islands (standard time)", "UTC+13:00: Samoa, Tonga", "UTC+14:00: the Line Islands"]
+        values: ["-12", "-11", "-10", "-9.5", "-9", "-8", "-7", "-6", "-5", "-4", "-3.5", "-3", "-2", "-1", "0", "1", "2", "3", "3.5", "4", "4.5", "5", "5.5", "5.75", "6", "6.5", "7", "8", "8.75", "9", "9.5", "10", "10.5", "11", "12", "12.75", "13", "14"]
+        tooltip: "the clock's time zone, in hours from UTC: its meridian, 15 degrees an hour from Greenwich's, faces the camera. It starts at the host's where the launcher or the page gives it, else UTC; the places are in that zone in their standard time"
+      - checkbox: Clock face
+        bind: tree.earth_clock.open
+        visible_when: (= (state-get "earth.clock") "1")
+        tooltip: "a window with the time in the zone, the date there, the zone, UTC, and the sun's height over the point under the camera"
       - text: Shown
         bind: earth.shown_utc
+        tooltip: "the moment shown, in UTC"
       - checkbox: Between two times
         bind: earth.scrub_on
         tooltip: "the clock runs from the first time to the second and round again; the slider moves it"
       - input_text: From (UTC)
         bind: earth.scrub_from
+        tooltip: "the span's first moment, as YYYY-MM-DD HH:MM in UTC"
       - input_text: To (UTC)
         bind: earth.scrub_to
+        tooltip: "the span's last moment, as YYYY-MM-DD HH:MM in UTC"
       - slider_float: Time
         bind: earth.scrub
         lo: 0
@@ -1922,18 +2450,22 @@ units:
         tooltip: "five hours round its greatest (by this ephemeris, within a minute or so of the published times), and the view to see it in"
       - checkbox: Clouds
         bind: earth.clouds
+        tooltip: "the clouds: today's from NASA GIBS once they are in, else five packaged days of them, with thin cirrus above"
       - checkbox: "Today's clouds (NASA GIBS)"
         bind: earth.live_clouds
         tooltip: "where the host's network reaches https://gibs.earthdata.nasa.gov; else the packaged days"
       - text: Clouds shown
         bind: live.shown
+        tooltip: "which clouds are drawn: today's from NASA GIBS, the packaged days, or none"
       - slider_float: Seconds a day of weather
         bind: earth.weather
         lo: 0
         hi: 600
         fmt: "%.0f s"
+        tooltip: "how many seconds the packaged clouds take to go through a day of weather; 0 holds them"
       - checkbox: Glow
         bind: earth.glow
+        tooltip: "the atmosphere's blue glow round the limb"
       - slider_float: Water transparency
         bind: earth.transparency
         lo: 0
@@ -1948,15 +2480,22 @@ units:
         tooltip: "how many times the shading exaggerates the land's relief (the sea floor's a third of it); the ground's shape is true scale"
       - checkbox: Latitude and longitude
         bind: earth.grid
+        tooltip: "lines of latitude and longitude every 30 degrees, and finer ones (10, 5, 1, half a degree) fading in closer; the equator and the prime meridian stronger"
+      - checkbox: Coordinates
+        bind: earth.grid_labels
+        enabled_when: (= (state-get "earth.grid") "1")
+        tooltip: "with the lines, their degrees where they cross the middle of the view: the parallels' up the meridian there, the meridians' along the parallel, at a spacing of about six lines across"
       - checkbox: Level of detail
         bind: earth.tiers
         tooltip: "the relief tiers: finer tiles of the ground low over it (and of the sea floor, when it shows), fetched from cvcpkg as the view needs them, where the host's network reaches it"
       - checkbox: Moon
         bind: earth.moon
+        tooltip: "the moon, where a lunar ephemeris puts it, in its phase, and its shadow on the earth in an eclipse"
       - combo: The moon drawn at
         bind: earth.moon_distance
         options: ["Where it is, its real size", "10 earth radii, 1.8 times its size (in view)"]
         values: ["true", "10"]
+        tooltip: "the moon at its real distance and size (about 60 earth radii off, small), or brought in to 10 earth radii so it shows beside the globe"
       - slider_float: Sun
         bind: earth.sun
         lo: 0
@@ -1968,9 +2507,11 @@ units:
         lo: 0.3
         hi: 2.5
         fmt: "%.2f"
+        tooltip: "the globe's size in the view"
       - combo: Framing
         bind: earth.framing
         options: [center, right, left, close, sunrise, system, zoom, moon]
+        tooltip: "where the camera is: the globe in the middle, at the right or the left (beside text), close to the surface, from the night side at sunrise, far enough out for the moon's orbit, low over a place (zoom), or looking at the moon"
       - slider_float: Zoom height
         bind: earth.altitude
         lo: 100
@@ -1982,6 +2523,7 @@ units:
         tooltip: "over sea level (the WGS 84 ellipsoid) below the eye, toward the earth's centre; not over the hills and mountains"
       - text: Shown (UTC seconds)
         bind: earth.t_sim
+        tooltip: "the moment shown, in seconds since 1970 UTC (--time takes the same)"
 
 contributes:
   settings:
@@ -2007,6 +2549,31 @@ windows:
     pos: [24, 48]
     children:
       - include: earth_controls
+  # The clock's face (Settings > Clock face, with the clock on): the moment shown in the time
+  # zone, the date there, the zone, UTC, and the sun's height over the point under the camera.
+  # A document's window has a title bar; this one moves from anywhere in it.
+  - window: Clock
+    id: earth_clock
+    visible_when: (= (state-get "earth.clock") "1")
+    pos: [340, 48]
+    drag_anywhere: true
+    children:
+      - text: Time
+        runs: (list (dict "text" (state-get "earth.clock_time") "style" "bold"))
+        tooltip: "the moment shown, in the time zone's time"
+      - text: Date
+        bind: earth.clock_date
+        tooltip: "the date in the time zone"
+      - text: Zone
+        bind: earth.clock_zone
+        tooltip: "the time zone: hours from UTC, and its name where it is the one the launcher gave"
+      - text: UTC
+        bind: earth.clock_utc
+        tooltip: "the moment shown, in UTC"
+      - text: Below
+        bind: earth.clock_below
+        visible_when: (= (state-get "earth.has_scene") "1")
+        tooltip: "the point under the camera, and the sun's height over its horizon"
   # A terminal without GL: the globe, pre-rendered from this scene for each hour of a day
   # (tools/render-frames.sh), in half-blocks or a kitty/Sixel terminal's real pixels, the hour's
   # frame shown. Its title is its own: a shell's viewer window for the earth is "Earth", and the
@@ -2043,9 +2610,10 @@ scene:
       target: [0, 0, 0]
       fov: 45
   lights:
-    # the sun, which stands still: the earth turns and tilts under it (on_tick). The shaders read
-    # this light (light 0); the night side gets the materials' ambient alone.
-    - light: sun
+    # the sun, which stands still: the earth turns and tilts under it (on_tick); while the earth is
+    # held still, it goes round it (earth-sun-at). The shaders read this light (light 0); the night
+    # side gets the materials' ambient alone. (Not `sun`: that is the sun's disc's node.)
+    - light: sunlight
       kind: directional
       azimuth: -55
       elevation: 0
@@ -2512,8 +3080,8 @@ scene:
                            + 0.9 * eSurf.g * (1.0 - eDay) * vec3(1.0, 0.78, 0.52);
                   #endif
                       // The grid of latitude and longitude, its lines a pixel wide at any zoom:
-                      // every 30 degrees from afar, then 10, 5, 1 and 0.5 as they would come
-                      // closer than 48 pixels apart; the equator and the prime meridian stronger.
+                      // every 30 degrees from afar, then 10, 5, 1 and 0.5 as they come more than
+                      // 48 pixels apart; the equator and the prime meridian stronger.
                   #ifdef E_TILE
                       // a tile's texture coordinates are its picture's: its latitude and longitude
                       // are its points' directions' (geodetic, as its patch is laid), in the earth's frame
@@ -2530,14 +3098,21 @@ scene:
                       float eDLat = max(360.0 * 0.5 * (abs(eDx.y) + abs(eDy.y)) * 2.0, 1e-7);   // degrees a pixel
                       float eDLon = max(360.0 * (abs(eDx.x) + abs(eDy.x)), 1e-7);
                   #endif
-                      float eSp = 30.0;
-                      if (48.0 * eDLat < 10.0) eSp = 10.0;
-                      if (48.0 * eDLat < 5.0) eSp = 5.0;
-                      if (48.0 * eDLat < 1.0) eSp = 1.0;
-                      if (48.0 * eDLat < 0.5) eSp = 0.5;
-                      float eGa = abs(fract(eLat / eSp + 0.5) - 0.5) * eSp / eDLat;   // pixels to a parallel
-                      float eGo = abs(fract(eLon / eSp + 0.5) - 0.5) * eSp / eDLon;   // ... to a meridian
-                      float eLine = 1.0 - smoothstep(0.4, 1.3, min(eGa, eGo));
+                      // Each spacing's lines fade in as they come 24 to 48 pixels apart, the
+                      // parallels and the meridians each by their own spacing on screen, so a
+                      // place turning toward the view gains its finer lines gradually (a spacing
+                      // chosen per pixel switched whole regions at once, and the grid seemed to be
+                      // drawn as the globe turned).
+                      float eLine = 0.0;
+                      for (int k = 0; k < 5; k++) {
+                        float eSp = k == 0 ? 30.0 : k == 1 ? 10.0 : k == 2 ? 5.0 : k == 3 ? 1.0 : 0.5;
+                        float eFa = k == 0 ? 1.0 : smoothstep(24.0, 48.0, eSp / eDLat);
+                        float eFo = k == 0 ? 1.0 : smoothstep(24.0, 48.0, eSp / eDLon);
+                        float eGa = abs(fract(eLat / eSp + 0.5) - 0.5) * eSp / eDLat;   // pixels to a parallel
+                        float eGo = abs(fract(eLon / eSp + 0.5) - 0.5) * eSp / eDLon;   // ... to a meridian
+                        eLine = max(eLine, max(eFa * (1.0 - smoothstep(0.4, 1.3, eGa)),
+                                               eFo * (1.0 - smoothstep(0.4, 1.3, eGo))));
+                      }
                       float eMain = 1.0 - smoothstep(0.6, 1.8, min(abs(eLat) / eDLat, abs(eLon) / eDLon));
                       float eG = eGridOn * max(0.5 * eLine, 0.8 * eMain);
                       eCol = mix(eCol, vec3(0.80, 0.90, 1.00) * (0.45 + 0.55 * eDay), eG);
@@ -5491,6 +6066,29 @@ scene:
                       float eLit = 0.35 + 0.65 * smoothstep(-0.3, 0.4, dot(eN, -lightDirectionVC0));
                       fragOutput0 = vec4(diffuseColor * eLit, eA * 0.75 * opacity);
                     }
+        # The grid's coordinates (earth.grid_labels): a pool of labels, placed by
+        # earth-grid-labels in this group, which turns with the ground (earth-place): the
+        # parallels' degrees (gl_a0 .. gl_a6) and the meridians' (gl_o0 .. gl_o8).
+        - node: grid_labels
+          type: group
+          visible: fx.grid_labels
+          children:
+            - { node: gl_a0, type: group, visible: fx.gl_a0, label: { bind: fx.gl_a0_t, anchor: origin, size: 13, color: [0.86, 0.93, 1.0], backdrop: [0.0, 0.02, 0.06], backdrop_opacity: 0.45 } }
+            - { node: gl_a1, type: group, visible: fx.gl_a1, label: { bind: fx.gl_a1_t, anchor: origin, size: 13, color: [0.86, 0.93, 1.0], backdrop: [0.0, 0.02, 0.06], backdrop_opacity: 0.45 } }
+            - { node: gl_a2, type: group, visible: fx.gl_a2, label: { bind: fx.gl_a2_t, anchor: origin, size: 13, color: [0.86, 0.93, 1.0], backdrop: [0.0, 0.02, 0.06], backdrop_opacity: 0.45 } }
+            - { node: gl_a3, type: group, visible: fx.gl_a3, label: { bind: fx.gl_a3_t, anchor: origin, size: 13, color: [0.86, 0.93, 1.0], backdrop: [0.0, 0.02, 0.06], backdrop_opacity: 0.45 } }
+            - { node: gl_a4, type: group, visible: fx.gl_a4, label: { bind: fx.gl_a4_t, anchor: origin, size: 13, color: [0.86, 0.93, 1.0], backdrop: [0.0, 0.02, 0.06], backdrop_opacity: 0.45 } }
+            - { node: gl_a5, type: group, visible: fx.gl_a5, label: { bind: fx.gl_a5_t, anchor: origin, size: 13, color: [0.86, 0.93, 1.0], backdrop: [0.0, 0.02, 0.06], backdrop_opacity: 0.45 } }
+            - { node: gl_a6, type: group, visible: fx.gl_a6, label: { bind: fx.gl_a6_t, anchor: origin, size: 13, color: [0.86, 0.93, 1.0], backdrop: [0.0, 0.02, 0.06], backdrop_opacity: 0.45 } }
+            - { node: gl_o0, type: group, visible: fx.gl_o0, label: { bind: fx.gl_o0_t, anchor: origin, size: 13, color: [0.86, 0.93, 1.0], backdrop: [0.0, 0.02, 0.06], backdrop_opacity: 0.45 } }
+            - { node: gl_o1, type: group, visible: fx.gl_o1, label: { bind: fx.gl_o1_t, anchor: origin, size: 13, color: [0.86, 0.93, 1.0], backdrop: [0.0, 0.02, 0.06], backdrop_opacity: 0.45 } }
+            - { node: gl_o2, type: group, visible: fx.gl_o2, label: { bind: fx.gl_o2_t, anchor: origin, size: 13, color: [0.86, 0.93, 1.0], backdrop: [0.0, 0.02, 0.06], backdrop_opacity: 0.45 } }
+            - { node: gl_o3, type: group, visible: fx.gl_o3, label: { bind: fx.gl_o3_t, anchor: origin, size: 13, color: [0.86, 0.93, 1.0], backdrop: [0.0, 0.02, 0.06], backdrop_opacity: 0.45 } }
+            - { node: gl_o4, type: group, visible: fx.gl_o4, label: { bind: fx.gl_o4_t, anchor: origin, size: 13, color: [0.86, 0.93, 1.0], backdrop: [0.0, 0.02, 0.06], backdrop_opacity: 0.45 } }
+            - { node: gl_o5, type: group, visible: fx.gl_o5, label: { bind: fx.gl_o5_t, anchor: origin, size: 13, color: [0.86, 0.93, 1.0], backdrop: [0.0, 0.02, 0.06], backdrop_opacity: 0.45 } }
+            - { node: gl_o6, type: group, visible: fx.gl_o6, label: { bind: fx.gl_o6_t, anchor: origin, size: 13, color: [0.86, 0.93, 1.0], backdrop: [0.0, 0.02, 0.06], backdrop_opacity: 0.45 } }
+            - { node: gl_o7, type: group, visible: fx.gl_o7, label: { bind: fx.gl_o7_t, anchor: origin, size: 13, color: [0.86, 0.93, 1.0], backdrop: [0.0, 0.02, 0.06], backdrop_opacity: 0.45 } }
+            - { node: gl_o8, type: group, visible: fx.gl_o8, label: { bind: fx.gl_o8_t, anchor: origin, size: 13, color: [0.86, 0.93, 1.0], backdrop: [0.0, 0.02, 0.06], backdrop_opacity: 0.45 } }
 
 # The relief tiers' tiles and ladders (the scene's tiers node; tools/make_tiles.py cuts the tiles and
 # writes the tier 1 ladders). A tile is its tier's package's patch and picture, laid out as the
