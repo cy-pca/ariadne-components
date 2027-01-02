@@ -213,10 +213,13 @@ granted by a shell or a host that wants to let it ask).
     `material: { texture: { stream } }`). They turn with the ground, so a cloud stays where it was
     seen, and the noise's detail forms and fades in place with the weather's clock.
   - A program `on_tick` spawns keeps it, so the tick never waits on the network. Each round it
-    fetches GIBS's maps of MODIS (Aqua) cloud fraction for the day before yesterday, yesterday
-    and today (UTC), with `http-get`. It paints them in that order with `raster-paint`, each over
-    the one before, so every place shows the newest day that saw it: today's swaths so far over
-    yesterday's whole day. It goes round again every three hours.
+    fetches GIBS's maps of MODIS (Aqua) cloud fraction for the last five days (UTC), with
+    `http-get`: the two oldest once, since they are done, and the three newest every round, since
+    a day's map fills in over the next two as its swaths are processed (the Pacific last: on
+    2027-01-02 the day before yesterday's still lacked 44% of the Pacific and yesterday's 71%,
+    where a done day lacks only the 9% between its swaths). It paints them oldest first with
+    `raster-paint`, each over the one before, so every place shows the newest day that saw it,
+    and the done days fill what the newest lack. It goes round again every three hours.
   - Terra's MODIS maps on GIBS end on 2026-12-02, so the maps are Aqua's.
   - `raster-paint` comes after libcvc 4.0.21. A host without it, with no network, with every
     fetch failing, or without the shaders (`ari`) draws the packaged days as before.
