@@ -20,7 +20,8 @@ same release (the Pages workflow takes it from that release's tag). OUT gets:
 Each page directory is arigl-web's index.html and ari.html pointed at ../web/ (their script tags
 name the module, data-module) and an ariadne.config.json of its own, so the 55 MB module is
 served once. A demo link may add the document's arguments (`?arg=--framing&arg=sunrise`, as
-arigl-web's page takes them). The build checks that every file a page names is there. Python's
+arigl-web's page takes them). A component with `"zone_args": true` (the earth) gets the browser's
+time zone as arguments too (`--utc-offset`, `--zone`), ahead of a link's own. The build checks that every file a page names is there. Python's
 standard library only.
 """
 import html
@@ -72,17 +73,37 @@ def pointed_pages(web):
     return index, ari
 
 
-def write_page(out, name, index, ari, config):
+# The browser's time zone, for a document's clock (the earth's --utc-offset and --zone): added to
+# an inline config's args, which come before a link's own (?arg=), so those win.
+ZONE_ARGS = """(function (c) {
+  var m = -new Date().getTimezoneOffset(), a = Math.abs(m), name = "";
+  var off = (m < 0 ? "-" : "+") + ("0" + Math.floor(a / 60)).slice(-2) + ("0" + (a % 60)).slice(-2);
+  try { name = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) {}
+  c.args = (c.args || []).concat(["--utc-offset", off], name ? ["--zone", name] : []);
+})(window.ARIADNE_CONFIG);
+"""
+
+
+def inline_config(config, zone):
+    """A config as a script ahead of the page's own (arigl-web.js and ari-web.js take
+    window.ARIADNE_CONFIG over the file), with the browser's time zone where ZONE."""
+    return ("<script>window.ARIADNE_CONFIG = " + json.dumps(config).replace("</", "<\\/") + ";\n"
+            + (ZONE_ARGS if zone else "") + "</script>\n")
+
+
+def write_page(out, name, index, ari, config, zone=False):
     d = os.path.join(out, name)
     os.makedirs(d, exist_ok=True)
     # The terminal page draws pictures in real pixels (iTerm2 inline images, which xterm.js's image
     # addon shows), as ari only does when its flags ask; arigl refuses --graphics without
-    # --terminal, so the terminal page gets its own copy of the config, inline, ahead of its script
-    # (ari-web.js takes window.ARIADNE_CONFIG over the file).
+    # --terminal, so the terminal page gets its own copy of the config, inline, ahead of its script.
+    # A page whose document takes the browser's time zone (ZONE) has its config inline too.
     term = dict(config, flags=list(config.get("flags", [])) + ["--graphics", "iterm"])
     tag = '<script src="../web/ari-web.js"'
-    inline = "<script>window.ARIADNE_CONFIG = " + json.dumps(term).replace("</", "<\\/") + ";</script>\n"
-    ari = ari.replace(tag, inline + tag, 1)
+    ari = ari.replace(tag, inline_config(term, zone) + tag, 1)
+    if zone:
+        tag = '<script src="../web/arigl-web.js"'
+        index = index.replace(tag, inline_config(config, zone) + tag, 1)
     for fname, text in (("index.html", index), ("ari.html", ari)):
         with open(os.path.join(d, fname), "w", encoding="utf-8") as f:
             f.write(text)
@@ -235,7 +256,7 @@ def main():
         cfg["title"] = comp["title"]
         cfg["src"] = "../files/" + cfg["src"]
         cfg["src_param"] = False
-        write_page(out, comp["slug"], index, ari, cfg)
+        write_page(out, comp["slug"], index, ari, cfg, zone=comp.get("zone_args", False))
         for p in cfg.get("preload", []):
             q = posixpath.normpath(posixpath.join(app_dir, p))
             if q not in shell_preload:

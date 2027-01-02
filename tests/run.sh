@@ -567,9 +567,10 @@ fi
 
 # --- 7. the launcher --------------------------------------------------------------------------
 
-EARTH_ARIGL=$ARIGL EARTH_ARI=${ARI:-} DISPLAY=:0 bin/earth --dry-run -- --spin 60 >"$out/launcher.txt" 2>&1
-check "bin/earth: arigl on a display, GIBS and cvcpkg.org allowed, the app, its options passed on" "$out/launcher.txt" \
-  "$ARIGL 'run' '--net-allow' 'https://gibs.earthdata.nasa.gov' '--net-allow' 'https://cvcpkg.org' '$root/apps/earth/main.ari' '--spin' '60'"
+# (a zone of its own, so the host's time zone it passes is known: six hours west, XST)
+TZ=XST6 EARTH_ARIGL=$ARIGL EARTH_ARI=${ARI:-} DISPLAY=:0 bin/earth --dry-run -- --spin 60 >"$out/launcher.txt" 2>&1
+check "bin/earth: arigl on a display, GIBS and cvcpkg.org allowed, the app, the host's time zone, its options passed on" "$out/launcher.txt" \
+  "$ARIGL 'run' '--net-allow' 'https://gibs.earthdata.nasa.gov' '--net-allow' 'https://cvcpkg.org' '$root/apps/earth/main.ari' '--utc-offset' '-0600' '--zone' 'XST' '--spin' '60'"
 EARTH_ARIGL=$ARIGL DISPLAY=:0 bin/earth --dry-run --offline >"$out/launcher-offline.txt" 2>&1
 check "bin/earth --offline: no network" "$out/launcher-offline.txt" "$ARIGL 'run' '$root/apps/earth/main.ari'"
 check_not "... and no origin allowed" "$out/launcher-offline.txt" "net-allow"

@@ -12,7 +12,7 @@
 #
 # Other options go to the host before the document (--fps 30, --no-mouse, --graphics color...).
 # Options after -- go to the globe (`earth -- --spin 240 --framing right`; `earth -- --help` lists
-# them). The host may reach NASA GIBS (--net-allow https://gibs.earthdata.nasa.gov), for today's
+# them); it passes the host's time zone, for the globe's clock (--utc-offset, --zone), first. The host may reach NASA GIBS (--net-allow https://gibs.earthdata.nasa.gov), for today's
 # clouds, and the cvcpkg registry (https://cvcpkg.org), for the relief tiers' packages, and nothing
 # else; --offline gives it no network, and the earth draws the packaged days and the atlas alone,
 # as it does when they can't be reached.
@@ -152,6 +152,16 @@ if [ -n "$shell" ]; then
   [ -n "$doc_args" ] && printf '%s: the shell opens the earth with its defaults; ignoring the options after --\n' "$me" >&2
 else
   set -- "$@" "$share/apps/earth/main.ari"
+  # the host's time zone, for the clock (--clock): its offset from UTC and its name (options
+  # after -- come later, and a later one wins)
+  zone_off=$(date +%z 2>/dev/null || true)
+  zone_name=$(date +%Z 2>/dev/null || true)
+  case $zone_off in
+    [+-][0-9][0-9][0-9][0-9])
+      set -- "$@" --utc-offset "$zone_off"
+      [ -n "$zone_name" ] && set -- "$@" --zone "$zone_name"
+      ;;
+  esac
   eval "set -- \"\$@\" $doc_args"
 fi
 
