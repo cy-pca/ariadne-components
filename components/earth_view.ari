@@ -1897,17 +1897,22 @@ units:
         bind: earth.spin
         options: [Real time, An hour a turn, Ten minutes a turn, Two minutes a turn, Thirty seconds a turn]
         values: ["86400", "3600", "600", "120", "30"]
+        tooltip: "how fast the time shown runs: real time, or a day of it in an hour, ten minutes, two minutes or thirty seconds; the sun, the moon and the seasons keep pace"
       - checkbox: Paused
         bind: earth.paused
+        tooltip: "stop the clock: the moment shown holds, and the earth, the sun's light and the moon with it"
       - text: Shown
         bind: earth.shown_utc
+        tooltip: "the moment shown, in UTC"
       - checkbox: Between two times
         bind: earth.scrub_on
         tooltip: "the clock runs from the first time to the second and round again; the slider moves it"
       - input_text: From (UTC)
         bind: earth.scrub_from
+        tooltip: "the span's first moment, as YYYY-MM-DD HH:MM in UTC"
       - input_text: To (UTC)
         bind: earth.scrub_to
+        tooltip: "the span's last moment, as YYYY-MM-DD HH:MM in UTC"
       - slider_float: Time
         bind: earth.scrub
         lo: 0
@@ -1922,18 +1927,22 @@ units:
         tooltip: "five hours round its greatest (by this ephemeris, within a minute or so of the published times), and the view to see it in"
       - checkbox: Clouds
         bind: earth.clouds
+        tooltip: "the clouds: today's from NASA GIBS once they are in, else five packaged days of them, with thin cirrus above"
       - checkbox: "Today's clouds (NASA GIBS)"
         bind: earth.live_clouds
         tooltip: "where the host's network reaches https://gibs.earthdata.nasa.gov; else the packaged days"
       - text: Clouds shown
         bind: live.shown
+        tooltip: "which clouds are drawn: today's from NASA GIBS, the packaged days, or none"
       - slider_float: Seconds a day of weather
         bind: earth.weather
         lo: 0
         hi: 600
         fmt: "%.0f s"
+        tooltip: "how many seconds the packaged clouds take to go through a day of weather; 0 holds them"
       - checkbox: Glow
         bind: earth.glow
+        tooltip: "the atmosphere's blue glow round the limb"
       - slider_float: Water transparency
         bind: earth.transparency
         lo: 0
@@ -1948,15 +1957,18 @@ units:
         tooltip: "how many times the shading exaggerates the land's relief (the sea floor's a third of it); the ground's shape is true scale"
       - checkbox: Latitude and longitude
         bind: earth.grid
+        tooltip: "lines of latitude and longitude every 30 degrees, and finer ones (10, 5, 1, half a degree) fading in closer; the equator and the prime meridian stronger"
       - checkbox: Level of detail
         bind: earth.tiers
         tooltip: "the relief tiers: finer tiles of the ground low over it (and of the sea floor, when it shows), fetched from cvcpkg as the view needs them, where the host's network reaches it"
       - checkbox: Moon
         bind: earth.moon
+        tooltip: "the moon, where a lunar ephemeris puts it, in its phase, and its shadow on the earth in an eclipse"
       - combo: The moon drawn at
         bind: earth.moon_distance
         options: ["Where it is, its real size", "10 earth radii, 1.8 times its size (in view)"]
         values: ["true", "10"]
+        tooltip: "the moon at its real distance and size (about 60 earth radii off, small), or brought in to 10 earth radii so it shows beside the globe"
       - slider_float: Sun
         bind: earth.sun
         lo: 0
@@ -1968,9 +1980,11 @@ units:
         lo: 0.3
         hi: 2.5
         fmt: "%.2f"
+        tooltip: "the globe's size in the view"
       - combo: Framing
         bind: earth.framing
         options: [center, right, left, close, sunrise, system, zoom, moon]
+        tooltip: "where the camera is: the globe in the middle, at the right or the left (beside text), close to the surface, from the night side at sunrise, far enough out for the moon's orbit, low over a place (zoom), or looking at the moon"
       - slider_float: Zoom height
         bind: earth.altitude
         lo: 100
@@ -1982,6 +1996,7 @@ units:
         tooltip: "over sea level (the WGS 84 ellipsoid) below the eye, toward the earth's centre; not over the hills and mountains"
       - text: Shown (UTC seconds)
         bind: earth.t_sim
+        tooltip: "the moment shown, in seconds since 1970 UTC (--time takes the same)"
 
 contributes:
   settings:
@@ -2512,8 +2527,8 @@ scene:
                            + 0.9 * eSurf.g * (1.0 - eDay) * vec3(1.0, 0.78, 0.52);
                   #endif
                       // The grid of latitude and longitude, its lines a pixel wide at any zoom:
-                      // every 30 degrees from afar, then 10, 5, 1 and 0.5 as they would come
-                      // closer than 48 pixels apart; the equator and the prime meridian stronger.
+                      // every 30 degrees from afar, then 10, 5, 1 and 0.5 as they come more than
+                      // 48 pixels apart; the equator and the prime meridian stronger.
                   #ifdef E_TILE
                       // a tile's texture coordinates are its picture's: its latitude and longitude
                       // are its points' directions' (geodetic, as its patch is laid), in the earth's frame
@@ -2530,14 +2545,21 @@ scene:
                       float eDLat = max(360.0 * 0.5 * (abs(eDx.y) + abs(eDy.y)) * 2.0, 1e-7);   // degrees a pixel
                       float eDLon = max(360.0 * (abs(eDx.x) + abs(eDy.x)), 1e-7);
                   #endif
-                      float eSp = 30.0;
-                      if (48.0 * eDLat < 10.0) eSp = 10.0;
-                      if (48.0 * eDLat < 5.0) eSp = 5.0;
-                      if (48.0 * eDLat < 1.0) eSp = 1.0;
-                      if (48.0 * eDLat < 0.5) eSp = 0.5;
-                      float eGa = abs(fract(eLat / eSp + 0.5) - 0.5) * eSp / eDLat;   // pixels to a parallel
-                      float eGo = abs(fract(eLon / eSp + 0.5) - 0.5) * eSp / eDLon;   // ... to a meridian
-                      float eLine = 1.0 - smoothstep(0.4, 1.3, min(eGa, eGo));
+                      // Each spacing's lines fade in as they come 24 to 48 pixels apart, the
+                      // parallels and the meridians each by their own spacing on screen, so a
+                      // place turning toward the view gains its finer lines gradually (a spacing
+                      // chosen per pixel switched whole regions at once, and the grid seemed to be
+                      // drawn as the globe turned).
+                      float eLine = 0.0;
+                      for (int k = 0; k < 5; k++) {
+                        float eSp = k == 0 ? 30.0 : k == 1 ? 10.0 : k == 2 ? 5.0 : k == 3 ? 1.0 : 0.5;
+                        float eFa = k == 0 ? 1.0 : smoothstep(24.0, 48.0, eSp / eDLat);
+                        float eFo = k == 0 ? 1.0 : smoothstep(24.0, 48.0, eSp / eDLon);
+                        float eGa = abs(fract(eLat / eSp + 0.5) - 0.5) * eSp / eDLat;   // pixels to a parallel
+                        float eGo = abs(fract(eLon / eSp + 0.5) - 0.5) * eSp / eDLon;   // ... to a meridian
+                        eLine = max(eLine, max(eFa * (1.0 - smoothstep(0.4, 1.3, eGa)),
+                                               eFo * (1.0 - smoothstep(0.4, 1.3, eGo))));
+                      }
                       float eMain = 1.0 - smoothstep(0.6, 1.8, min(abs(eLat) / eDLat, abs(eLon) / eDLon));
                       float eG = eGridOn * max(0.5 * eLine, 0.8 * eMain);
                       eCol = mix(eCol, vec3(0.80, 0.90, 1.00) * (0.45 + 0.55 * eDay), eG);
