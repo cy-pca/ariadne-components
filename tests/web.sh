@@ -72,7 +72,7 @@ if [ -z "$paint" ]; then
   skip "web: today's clouds: this arigl-web has no raster-paint (libcvc after 4.0.21)"
   check_not "web: ... and asks GIBS's stand-in nothing" "$out/web-server.log" "GET /wms/"
 else
-  check "web: today's clouds: three days asked of the stand-in" "$out/web-server.log" "GET /wms/epsg4326/best/wms.cgi?" "&TIME="
+  check "web: today's clouds: the days asked of the stand-in" "$out/web-server.log" "GET /wms/epsg4326/best/wms.cgi?" "&TIME="
   python3 -P - "$out/web.png" >"$work/hemi.txt" 2>&1 <<'EOF'
 import sys, numpy as np
 from PIL import Image

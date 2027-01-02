@@ -291,8 +291,8 @@ shot live-standin -- --net-allow "http://127.0.0.1:$port" "$standin" "${fixed[@]
 if [ -n "$paint" ]; then
   hemispheres "today's clouds, from a stand-in for GIBS, take the packaged days' place" "$out/live-standin.png"
   days=$(sed -n 's/.*&TIME=\([0-9-]*\).*/\1/p' "$out/live-requests.txt" | tr '\n' ' ')
-  if [ "$(wc -w <<<"$days")" = 3 ]; then pass "today's clouds: the day before yesterday, yesterday and today asked for ($days)"
-  else fail "today's clouds: asked for '$days', not three days" "$out/live-requests.txt"; fi
+  if [ "$(wc -w <<<"$days")" = 5 ]; then pass "today's clouds: the last five days asked for ($days)"
+  else fail "today's clouds: asked for '$days', not five days" "$out/live-requests.txt"; fi
   check_not "today's clouds: no warning, no shader error" "$out/live-standin.log" "warning" "ERR|" "shader failed"
   shot live-lowmem CVCGL_LOWMEM_MAPPER=force -- --net-allow "http://127.0.0.1:$port" "$standin" "${fixed[@]}"
   hemispheres "today's clouds through WebGL2's low-memory mapper" "$out/live-lowmem.png"
@@ -347,7 +347,7 @@ elif [ -z "$paint" ]; then
 elif [ -n "$gibs" ] && curl -fsS --max-time 40 -o "$work/gibs.png" "$gibs&TIME=$yesterday" 2>"$work/gibs.err" &&
    python3 -P -c 'import sys; from PIL import Image; im = Image.open(sys.argv[1]); sys.exit(0 if im.size == (2048, 1024) else 1)' "$work/gibs.png" 2>>"$work/gibs.err"; then
   shot live-gibs -- --net-allow https://gibs.earthdata.nasa.gov "$comp" "${fixed[@]}"
-  check_png "today's clouds from NASA GIBS (the last three days' maps)" "$out/live-gibs.png" \
+  check_png "today's clouds from NASA GIBS (the last five days' maps)" "$out/live-gibs.png" \
     --box 0.3,0.1,0.7,0.9 --min-earth 0.22 --min-cloud 0.01
   d=$(globe_diff "$out/live-gibs.png" "$out/earth-alone.png")
   if awk -v d="$d" 'BEGIN { exit !(d + 0 >= 1.0) }'; then pass "... in the packaged days' place (mean difference $d)"
@@ -617,8 +617,8 @@ if [ -n "$paint" ]; then
     --net-allow "http://127.0.0.1:$port" "$standin"
   stop_standin
   n=$(requests "$out/doc-live-requests.txt")
-  if [ "$n" -ge 3 ]; then pass "... GIBS's stand-in asked for the three days ($n requests)"
-  else fail "... GIBS's stand-in asked $n times, not for three days" "$out/doc-live-requests.txt"; fi
+  if [ "$n" -ge 5 ]; then pass "... GIBS's stand-in asked for the five days ($n requests)"
+  else fail "... GIBS's stand-in asked $n times, not for five days" "$out/doc-live-requests.txt"; fi
 else
   skip "arigl test: the component's tests against GIBS's stand-in: this arigl has no raster-paint"
 fi

@@ -13,7 +13,7 @@
 # layers: five days of NASA's daily cloud maps (MODIS, from GIBS) cross-fading as the weather
 # turns, with detail that forms and fades, and thin cirrus above them. Where the host's network
 # reaches NASA GIBS (bin/earth allows it), today's clouds take the five days' place once they are
-# in: the last three days' maps, the newest over the rest.
+# in: the last five days' maps, the newest over the rest.
 #
 # One document, used four ways:
 #
@@ -89,7 +89,7 @@
 # shown, and puts the moon where it is (node matrices: the DSL has no atan). The moon's shadow is
 # a shell round the earth whose matrix points at the moon and whose opacity carries its distance,
 # the only inputs a shader can be given. Today's clouds are a shell whose texture is a raster
-# this document paints: a program fetches GIBS's maps of the last three days and paints each over
+# this document paints: a program fetches GIBS's maps of the last five days and paints each over
 # the one before (raster-paint, libcvc after 4.0.21), so the raster holds the newest look at
 # every place. With no network, a failed fetch, an older host or no shaders, nothing changes. A
 # host without the document's shaders (gl.scene.shaders) draws the day map, the moon and the sun
@@ -188,11 +188,15 @@ state:
   live.gen: "0"                     # the program's generation: an older one stops
   live.shown: ""                    # which clouds are drawn, for the controls
   # The program on_tick spawns to keep them (a spawned child has none of the document's
-  # functions). Each round it fetches the maps of the day before yesterday (once: it is done),
-  # yesterday and today (UTC; both still coming in) and paints them in that order into a raster,
-  # each over the one before, so a place shows the newest day that saw it. The raster's stream is
-  # clouds_live's texture. Then it sleeps till the next round; a round that gets no map leaves the
-  # raster as it was. It stops when on_tick has started a newer one (live.gen).
+  # functions). Each round it fetches the maps of the last five days (UTC): four and three days
+  # ago once (they are done), and the three newest every round (a day's map fills in over the
+  # next two as its swaths are processed, the Pacific last: on 2027-01-02 the day before
+  # yesterday's had 44% of the Pacific still empty and yesterday's 71%, where a done day's lacks
+  # only the 9% between its swaths). It paints them oldest first into a raster, each over the one
+  # before, so a place shows the newest day that saw it, and the done days fill what the newest
+  # lack. The raster's stream is clouds_live's texture. Then it sleeps till the next round; a round
+  # that gets no map leaves the raster as it was. It stops when on_tick has started a newer one
+  # (live.gen).
   live.program: |
     (begin
       ; seconds since 1970 to its UTC day, YYYY-MM-DD (Howard Hinnant's civil_from_days)
@@ -232,36 +236,48 @@ state:
       (defun live-paint (r m)
         (if m (begin (raster-paint r m (list 0 0) (dict "over" #t)) (sleep 0)) #f))
       (set gen (state-get "live.gen"))
-      (set k0 "")
-      (set m0 #f)
-      (set k1 "")
-      (set m1 #f)
+      ; the two oldest days, done, kept from round to round: (day bytes), "" before the first
+      (set ka "")
+      (set ma #f)
+      (set kb "")
+      (set mb #f)
+      (set kc "")
+      (set mc #f)
       (while (= (state-get "live.gen") gen)
         (set got #t)
         ; no round while the clouds or today's clouds are off
         (if (and (= (state-get "earth.clouds") "1") (= (state-get "earth.live_clouds") "1"))
           (begin
             (set now (time-now))
-            (set d0 (live-day (- now 172800.0)))
+            (set d4 (live-day (- now 345600.0)))
+            (set d3 (live-day (- now 259200.0)))
+            (set d2 (live-day (- now 172800.0)))
             (set d1 (live-day (- now 86400.0)))
-            (set d2 (live-day now))
-            ; the day before yesterday is done: kept from the round that fetched it as yesterday
-            (if (= k1 d0) (begin (set k0 k1) (set m0 m1)) #f)
-            (if (= k0 d0) #f (begin (set k0 d0) (set m0 (live-map d0))))
-            (set k1 d1)
+            (set d0 (live-day now))
+            ; four and three days ago are done: fetched once, or kept from the round that had them
+            ; as a newer day
+            (if (= kb d4) (begin (set ka kb) (set ma mb)) #f)
+            (if (= ka d4) #f (begin (set ka d4) (set ma (live-map d4))))
+            (if (= kc d3) (begin (set kb kc) (set mb mc)) #f)
+            (if (= kb d3) #f (begin (set kb d3) (set mb (live-map d3))))
+            ; the three newest are still coming in, the Pacific last: fetched again every round
+            (set kc d2)
+            (set mc (live-map d2))
             (set m1 (live-map d1))
-            (set m2 (live-map d2))
-            (set got (or m1 m2))
-            (if (or m0 m1 m2)
+            (set m0 (live-map d0))
+            (set got (or mc m1 m0))
+            (if (or ma mb mc m1 m0)
               (begin
                 ; a raster of its own each round, so its frames in state are one round's
                 (raster-close (raster-open (dict "id" "live_clouds" "w" 2048 "h" 1024)))
                 (set r (raster-open (dict "id" "live_clouds" "w" 2048 "h" 1024)))
-                (live-paint r m0)
+                (live-paint r ma)
+                (live-paint r mb)
+                (live-paint r mc)
                 (live-paint r m1)
-                (live-paint r m2)
+                (live-paint r m0)
                 (raster-publish r)
-                (state-set "live.days" (string.join (list (if m0 d0 "-") (if m1 d1 "-") (if m2 d2 "-")) " "))
+                (state-set "live.days" (string.join (list (if ma d4 "-") (if mb d3 "-") (if mc d2 "-") (if m1 d1 "-") (if m0 d0 "-")) " "))
                 (state-set "live.state" "in"))
               (if (= (state-get "live.state") "in") #f (state-set "live.state" "failed"))))
           #f)
@@ -1837,7 +1853,7 @@ tests:
   # Today's clouds (live.program). Where this host can't paint them (no raster-paint, no shaders)
   # or its network doesn't reach GIBS (tests/run.sh allows http://127.0.0.1:9 alone), GIBS is never
   # asked and the packaged days stay. Against GIBS's stand-in (tests/gibs_standin.py, which
-  # run.sh serves where the host has raster-paint), the last three days come in and take the
+  # run.sh serves where the host has raster-paint), the last five days come in and take the
   # packaged days' place, and the controls' checkbox puts them back.
   todays_clouds: |
     (defun ticks (n) (set g (+ (int (state-get "earth.ticks")) n)) (while (< (int (state-get "earth.ticks")) g) (sleep 0.05)))
@@ -1858,7 +1874,7 @@ tests:
           (sleep 0.5)
           (set n (+ n 1)))
         (is "live.state" "in")
-        (assert (= (length (string.split (state-get "live.days") " ")) 3) (state-get "live.days"))
+        (assert (= (length (string.split (state-get "live.days") " ")) 5) (state-get "live.days"))
         (assert (not (string.contains (state-get "live.days") "-  ")) (state-get "live.days"))
         (applied)
         (is "fx.live_on" "1")
